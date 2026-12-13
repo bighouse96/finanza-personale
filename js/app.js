@@ -2,10 +2,11 @@
 // I dati passano tutti da window.Dati (js/dati.js).
 import { firebaseConfig } from './firebase-config.js';
 
-const VERSIONE_APP = '0.1.2'; // uguale a VERSIONE in sw.js
+const VERSIONE_APP = '0.2.0'; // uguale a VERSIONE in sw.js
 const SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const GIORNI_PROMEMORIA_COPIA = 7;
 const D = window.Dati;
+const C = window.Calcoli;
 
 const $ = (id) => document.getElementById(id);
 const stato = { archivio: null, utente: null, fb: null, sezione: 'movimenti', inAttesa: 0 };
@@ -22,12 +23,14 @@ function avvisa(testo, errore) {
   timerAvviso = setTimeout(() => { el.hidden = true; }, errore ? 6000 : 3000);
 }
 
-function chiedi(titolo, testo, etichettaSi) {
+function chiedi(titolo, testo, etichettaSi, etichettaNo) {
   return new Promise((risolvi) => {
     $('finestra-titolo').textContent = titolo;
     $('finestra-testo').textContent = testo;
     $('finestra-si').textContent = etichettaSi || 'Conferma';
+    $('finestra-no').textContent = etichettaNo || 'Annulla';
     $('finestra').hidden = false;
+    $('finestra-no').focus(); // il tasto già scelto è sempre «no»
     const chiudi = (valore) => {
       $('finestra').hidden = true;
       $('finestra-si').onclick = $('finestra-no').onclick = null;
@@ -233,6 +236,7 @@ function entra(utente, motore) {
   aggiornaStatoSync();
   aggiornaInfoCopia();
   disegnaProve();
+  avviaSezioni();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 }
 
@@ -247,6 +251,52 @@ function vaiA(sezione) {
   window.scrollTo(0, 0);
 }
 document.querySelectorAll('.schede-basso button').forEach((b) => b.addEventListener('click', () => vaiA(b.dataset.vai)));
+
+// ---------- Moduli delle sezioni (contratto in sessioni/dati.md, «Sezioni») ----------
+// Ogni sezione è un file js/<sezione>.js con `export default { avvia(contesto) }`, registrato qui con una riga.
+
+function avviaSezioni() {
+  if (stato.sezioniAvviate) { segnalaCambio('tutto', 'app'); return; } // nuovo accesso: le sezioni ricaricano
+  stato.sezioniAvviate = true;
+  registra('movimenti'); // F1
+  // registra('scadenze'); // F2
+  // registra('riepilogo'); // F3
+  // registra('risparmi'); // F4
+  // registra('coppia'); // F5
+}
+
+function segnalaCambio(raccolta, daChi) {
+  document.dispatchEvent(new CustomEvent('fp:cambio', { detail: { raccolta, daChi } }));
+}
+
+async function registra(nome) {
+  const elemento = document.querySelector(`.sezione[data-sezione="${nome}"]`);
+  const contesto = {
+    nome,
+    elemento,
+    get archivio() { return stato.archivio; },
+    D,
+    C,
+    avvisa,
+    chiedi,
+    vaiA,
+    segnalaCambio: (raccolta) => segnalaCambio(raccolta, nome),
+    suCambio: (fn) => document.addEventListener('fp:cambio', (ev) => fn(ev.detail.raccolta, ev.detail.daChi)),
+  };
+  try {
+    const modulo = await import(`./${nome}.js`);
+    await modulo.default.avvia(contesto);
+  } catch (e) {
+    console.error('Sezione ' + nome, e);
+    const div = document.createElement('div');
+    div.className = 'vuoto';
+    const p = document.createElement('p');
+    p.className = 'errore';
+    p.textContent = 'Questa sezione non si è avviata: ' + e.message;
+    div.append(p);
+    elemento.replaceChildren(div);
+  }
+}
 
 // ---------- Copia di sicurezza ----------
 
@@ -308,6 +358,7 @@ $('file-ripristino').addEventListener('change', async (ev) => {
   if (!ok) return;
   try {
     const e = await stato.archivio.ripristinaCopia(copia);
+    segnalaCambio('tutto', 'app');
     avvisa(`Ripristino fatto: ${e.nuove} nuove, ${e.sostituite} sostituite, ${e.uguali} già uguali` + (e.scartate ? `, ${e.scartate} scartate` : '') + '.');
     disegnaProve();
   } catch (err) {

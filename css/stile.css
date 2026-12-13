@@ -160,3 +160,130 @@ input[type="text"] {
   box-shadow: 0 4px 16px rgba(0, 0, 0, .2);
 }
 .avviso-volante.errore { background: var(--errore); color: #fff; }
+
+/* ---------- F1: movimenti ---------- */
+:root { --uscita: #b42318; --entrata: #067647; --giro: #475467; }
+@media (prefers-color-scheme: dark) { :root { --uscita: #ff8a80; --entrata: #6ce9a6; --giro: #b0bac5; } }
+
+input[type="search"], input[type="date"] {
+  font: inherit; font-size: 16px; min-height: 44px; padding: 0 .8rem;
+  border-radius: 10px; border: 1px solid var(--bordo); background: var(--carta); color: var(--testo);
+}
+input[type="search"] { width: 100%; -webkit-appearance: none; appearance: none; }
+.largo { width: 100%; }
+.errore.piccolo { font-size: .85rem; margin: .2rem 0 0; }
+.negativo { color: var(--uscita); }
+.link { font: inherit; background: none; border: 0; padding: 0; color: var(--primario); text-decoration: underline; cursor: pointer; }
+.pulsante.pericolo { color: var(--uscita); border-color: var(--uscita); }
+
+/* Primo avvio */
+.riga-saldo { display: grid; grid-template-columns: 1fr 9rem; align-items: center; gap: .3rem .8rem; padding: .45rem 0; border-top: 1px solid var(--bordo); }
+.riga-saldo label small { display: block; }
+.riga-saldo .errore { grid-column: 1 / -1; }
+.campo-importo-piccolo { text-align: right; }
+form.scheda > .pulsante.largo { margin-top: 1rem; }
+
+/* Saldi */
+.saldi { padding: .9rem 1rem; }
+.riga-disponibile { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: .6rem; }
+.importo-grande { font-size: 1.7rem; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.conti-griglia { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.conto-saldo {
+  font: inherit; text-align: left; cursor: pointer; color: var(--testo);
+  background: var(--sfondo); border: 1px solid var(--bordo); border-radius: 10px; padding: .45rem .6rem; min-height: 44px;
+}
+.conto-saldo span { display: block; font-size: .82rem; color: var(--tenue); }
+.conto-saldo strong { font-variant-numeric: tabular-nums; }
+.conto-saldo small { display: block; font-size: .72rem; color: var(--tenue); }
+.conto-saldo.da-parte { border-style: dashed; }
+.conto-saldo.scelto { border-color: var(--primario); box-shadow: inset 0 0 0 1px var(--primario); }
+.scorciatoie { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; margin-top: .7rem; }
+
+/* Ricerca ed elenco */
+.barra-cerca { display: flex; gap: .6rem; align-items: center; margin-bottom: .6rem; }
+.spunta { display: flex; align-items: center; gap: .3rem; font-size: .88rem; color: var(--tenue); white-space: nowrap; min-height: 44px; }
+.spunta input { width: 20px; height: 20px; margin: 0; }
+.filtro:empty { display: none; }
+.filtro { margin-bottom: .6rem; }
+.giorno { margin-bottom: 1rem; }
+.giorno h3 {
+  display: flex; justify-content: space-between; gap: 1rem;
+  font-size: .85rem; font-weight: 600; margin: 0 0 .3rem; padding: 0 .2rem; font-variant-numeric: tabular-nums;
+}
+.riga-mov {
+  display: flex; align-items: flex-start; gap: .8rem; width: 100%; text-align: left; cursor: pointer;
+  font: inherit; color: var(--testo); background: var(--carta);
+  border: 1px solid var(--bordo); border-bottom-width: 0; padding: .6rem .8rem; min-height: 48px;
+}
+.giorno .riga-mov:first-of-type { border-radius: 12px 12px 0 0; }
+.giorno .riga-mov:last-child { border-bottom-width: 1px; border-radius: 0 0 12px 12px; }
+.giorno .riga-mov:first-of-type:last-child { border-radius: 12px; }
+.mov-importo { flex: 0 0 6.6rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.riga-mov.uscita .mov-importo { color: var(--uscita); }
+.riga-mov.entrata .mov-importo { color: var(--entrata); }
+.riga-mov.giroconto .mov-importo { color: var(--giro); }
+.mov-testo { flex: 1; min-width: 0; }
+.mov-testo small { display: block; color: var(--tenue); font-size: .85rem; overflow-wrap: anywhere; }
+.riga-mov.annullato .mov-importo, .riga-mov.annullato .mov-testo { text-decoration: line-through; color: var(--tenue); }
+.tasto-nuovo {
+  position: fixed; z-index: 25; right: 1.1rem;
+  bottom: calc(var(--altezza-schede) + env(safe-area-inset-bottom) + 1rem);
+  width: 60px; height: 60px; border-radius: 50%; border: 0; cursor: pointer;
+  background: var(--primario); color: var(--primario-testo); font-size: 2rem; line-height: 1;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .25);
+}
+
+/* Pannello a tutto schermo (inserimento, dettaglio) */
+body.con-pannello { overflow: hidden; }
+.pannello {
+  position: fixed; inset: 0; z-index: 45; background: var(--sfondo);
+  overflow-y: auto; -webkit-overflow-scrolling: touch;
+}
+.pannello-testata {
+  position: sticky; top: 0; z-index: 2; background: var(--sfondo); border-bottom: 1px solid var(--bordo);
+  display: flex; align-items: center; gap: .8rem;
+  padding: calc(.6rem + env(safe-area-inset-top)) 1rem .6rem;
+}
+.pannello-testata h2 { margin: 0; }
+.pannello-corpo { padding: 1rem 1rem calc(2rem + env(safe-area-inset-bottom)); max-width: 640px; margin: 0 auto; }
+.form-mov { display: flex; flex-direction: column; gap: .5rem; }
+.barra-salva {
+  position: sticky; bottom: 0; z-index: 2; margin: .4rem -1rem 0; padding: .6rem 1rem calc(.6rem + env(safe-area-inset-bottom));
+  background: var(--sfondo); border-top: 1px solid var(--bordo);
+}
+.barra-salva .errore { margin: 0 0 .4rem; }
+.pannello-corpo:has(.barra-salva) { padding-bottom: 0; }
+.riga-bozza { display: flex; justify-content: space-between; align-items: center; }
+.etichetta { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--tenue); margin: .5rem 0 .1rem; }
+.campo-importo {
+  font-size: 2rem !important; font-weight: 700; text-align: center; min-height: 64px !important;
+  font-variant-numeric: tabular-nums; background: var(--carta) !important;
+}
+.segmenti { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; }
+.griglia-chip { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.4rem, 1fr)); gap: .4rem; }
+.griglia-chip .chip { font-size: .88rem; padding: .3rem .4rem; line-height: 1.2; }
+.riga-chip { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.chip {
+  font: inherit; font-size: .95rem; cursor: pointer; min-height: 44px; padding: .3rem .8rem;
+  border-radius: 10px; border: 1px solid var(--bordo); background: var(--carta); color: var(--testo); text-align: center;
+}
+.chip.scelto { background: var(--primario); color: var(--primario-testo); border-color: var(--primario); font-weight: 600; }
+.chip.proposto:not(.scelto) { border: 2px dashed var(--primario); }
+.chip.proposto.scelto { outline: 2px dashed var(--primario); outline-offset: 2px; }
+.chip.nuova { color: var(--primario); border-style: dashed; }
+.chip:disabled { opacity: .4; cursor: default; }
+.campo-data { min-height: 44px; }
+.nuova-categoria { display: flex; flex-direction: column; gap: .4rem; padding: .6rem; margin-top: .4rem; border: 1px dashed var(--bordo); border-radius: 10px; }
+
+/* Dettaglio */
+.dettaglio .importo-grande { margin: 0 0 .2rem; font-weight: 700; }
+.dettaglio .importo-grande.uscita { color: var(--uscita); }
+.dettaglio .importo-grande.entrata { color: var(--entrata); }
+.dettaglio.annullato .importo-grande { text-decoration: line-through; color: var(--tenue); }
+.campi { display: grid; grid-template-columns: auto 1fr; gap: .3rem 1rem; margin: .6rem 0 0; }
+.campi dt { color: var(--tenue); }
+.campi dd { margin: 0; overflow-wrap: anywhere; }
+.pannello-corpo > .riga-pulsanti { margin-bottom: 1rem; }
+.storia { list-style: none; margin: 0; padding: 0; }
+.storia li { padding: .4rem 0; border-top: 1px solid var(--bordo); }
+.storia li small { display: block; color: var(--tenue); }

@@ -247,13 +247,40 @@
     }
   };
 
-  // Categorie da creare al primo avvio (le crea F1). Altre si aggiungono lì.
-  var CATEGORIE_DI_PARTENZA = [
-    { nome: 'Paghetta', tipo: 'entrata', gruppo: 'extra' },
-    { nome: 'Regali ricevuti', tipo: 'entrata', gruppo: 'extra' },
-    { nome: 'Altro extra', tipo: 'entrata', gruppo: 'extra' },
-    { nome: 'Regali fatti', tipo: 'uscita', gruppo: 'altro' }
+  // Conti e categorie da creare al primo avvio (li crea F1, approvati il 2026-12-13).
+  // `id` fisso: se il primo avvio si fa su due dispositivi, le voci non si doppiano.
+  // `id` è il nome del documento: Archivio.crea lo riceve a parte (crea(raccolta, campi, id)).
+  var CONTI_DI_PARTENZA = [
+    { id: 'banca', nome: 'Banca', tipo: 'banca', ordine: 1, daParte: false },
+    { id: 'prepagata', nome: 'Prepagata', tipo: 'prepagata', ordine: 2, daParte: false },
+    { id: 'contanti', nome: 'Contanti', tipo: 'contanti', ordine: 3, daParte: false },
+    { id: 'daparte', nome: 'Contanti da parte', tipo: 'contanti', ordine: 4, daParte: true }
   ];
+
+  var CATEGORIE_DI_PARTENZA = [
+    { id: 'cat-spesa', nome: 'Spesa alimentare', tipo: 'uscita', gruppo: 'altro' },
+    { id: 'cat-bar', nome: 'Bar e ristoranti', tipo: 'uscita', gruppo: 'altro' },
+    { id: 'cat-carburante', nome: 'Carburante', tipo: 'uscita', gruppo: 'altro' },
+    { id: 'cat-auto', nome: 'Auto', tipo: 'uscita', gruppo: 'altro' },
+    { id: 'cat-casa', nome: 'Casa', tipo: 'uscita', gruppo: 'altro' },
+    { id: 'cat-bollette', nome: 'Bollette', tipo: 'uscita', gruppo: 'altro' },
+    { id: 'cat-telefono', nome: 'Telefono e internet', tipo: 'uscita', gruppo: 'altro' },
+    { id: 'cat-abbonamenti', nome: 'Abbonamenti', tipo: 'uscita', gruppo: 'altro' },
+    { id: 'cat-salute', nome: 'Salute e farmacia', tipo: 'uscita', gruppo: 'altro' },
+    { id: 'cat-vestiti', nome: 'Vestiti', tipo: 'uscita', gruppo: 'altro' },
+    { id: 'cat-svago', nome: 'Svago e uscite', tipo: 'uscita', gruppo: 'altro' },
+    { id: 'cat-viaggi', nome: 'Viaggi', tipo: 'uscita', gruppo: 'altro' },
+    { id: 'cat-regali-fatti', nome: 'Regali fatti', tipo: 'uscita', gruppo: 'altro' },
+    { id: 'cat-tasse', nome: 'Tasse e commissioni', tipo: 'uscita', gruppo: 'altro' },
+    { id: 'cat-altre-spese', nome: 'Altre spese', tipo: 'uscita', gruppo: 'altro' },
+    { id: 'cat-stipendio', nome: 'Stipendio', tipo: 'entrata', gruppo: 'lavoro' },
+    { id: 'cat-altro-lavoro', nome: 'Altro lavoro', tipo: 'entrata', gruppo: 'lavoro' },
+    { id: 'cat-paghetta', nome: 'Paghetta', tipo: 'entrata', gruppo: 'extra' },
+    { id: 'cat-regali-ricevuti', nome: 'Regali ricevuti', tipo: 'entrata', gruppo: 'extra' },
+    { id: 'cat-altro-extra', nome: 'Altro extra', tipo: 'entrata', gruppo: 'extra' },
+    { id: 'cat-rimborsi', nome: 'Rimborsi', tipo: 'entrata', gruppo: 'altro' }
+  ];
+  CATEGORIE_DI_PARTENZA.forEach(function (c, i) { c.ordine = i + 1; });
 
   function valida(raccolta, voce) {
     var r = RACCOLTE[raccolta];
@@ -364,6 +391,36 @@
     return this._cambia(raccolta, id, ripristina);
   };
 
+  /**
+   * Primo avvio: crea i conti di partenza con i saldi scritti dall'utente ({ banca: 12000, ... } in centesimi)
+   * e le categorie di partenza. Le voci che esistono già (stesso id) non si toccano.
+   * Se manca un saldo non crea niente.
+   */
+  Archivio.prototype.creaPartenza = function (saldiIniziali, dataSaldo) {
+    var self = this;
+    return Promise.resolve().then(function () {
+      CONTI_DI_PARTENZA.forEach(function (c) {
+        if (!Number.isInteger(saldiIniziali && saldiIniziali[c.id])) throw ErroreDati('Manca il saldo di «' + c.nome + '».', c.id);
+      });
+      data(dataSaldo, 'dataSaldoIniziale');
+      var creati = { conti: 0, categorie: 0 };
+      var lavori = CONTI_DI_PARTENZA.map(function (c) {
+        return self.leggi('conti', c.id).then(function (c0) {
+          if (c0) return;
+          creati.conti++;
+          return self.crea('conti', Object.assign({}, c, { saldoIniziale: saldiIniziali[c.id], dataSaldoIniziale: dataSaldo }), c.id);
+        });
+      }).concat(CATEGORIE_DI_PARTENZA.map(function (k) {
+        return self.leggi('categorie', k.id).then(function (k0) {
+          if (k0) return;
+          creati.categorie++;
+          return self.crea('categorie', k, k.id);
+        });
+      }));
+      return Promise.all(lavori).then(function () { return creati; });
+    });
+  };
+
   /** Voci di una raccolta; le annullate solo se richiesto. */
   Archivio.prototype.elenco = function (raccolta, opzioni) {
     var anche = opzioni && opzioni.ancheAnnullati;
@@ -427,6 +484,7 @@
     SCHEMA: SCHEMA,
     RACCOLTE: RACCOLTE,
     CATEGORIE_DI_PARTENZA: CATEGORIE_DI_PARTENZA,
+    CONTI_DI_PARTENZA: CONTI_DI_PARTENZA,
     ErroreDati: ErroreDati,
     leggiImporto: leggiImporto,
     scriviImporto: scriviImporto,
