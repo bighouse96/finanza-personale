@@ -1,0 +1,162 @@
+:root {
+  --sfondo: #f4f6f5;
+  --carta: #ffffff;
+  --testo: #17201d;
+  --tenue: #5f6b67;
+  --bordo: #dde3e0;
+  --primario: #0f766e;
+  --primario-testo: #ffffff;
+  --errore: #b42318;
+  --avviso-sfondo: #fff4d6;
+  --avviso-testo: #6b4e00;
+  --altezza-schede: 58px;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sfondo: #0f1412;
+    --carta: #1a211e;
+    --testo: #e8eeeb;
+    --tenue: #9aa8a3;
+    --bordo: #2c3632;
+    --primario: #2bb3a5;
+    --primario-testo: #04201d;
+    --errore: #ff8a80;
+    --avviso-sfondo: #3a3115;
+    --avviso-testo: #f4d98a;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: var(--sfondo);
+  color: var(--testo);
+  -webkit-tap-highlight-color: transparent;
+}
+h1, h2 { margin: 0 0 .5rem; line-height: 1.2; }
+h1 { font-size: 1.35rem; }
+h2 { font-size: 1.05rem; }
+p { margin: 0 0 .6rem; }
+.tenue { color: var(--tenue); }
+.centro { text-align: center; }
+.errore { color: var(--errore); font-weight: 600; }
+.avviso { background: var(--avviso-sfondo); color: var(--avviso-testo); padding: .5rem .7rem; border-radius: 8px; }
+
+/* Pulsanti e campi */
+.pulsante, .barra-aggiorna button {
+  font: inherit; font-weight: 600;
+  min-height: 44px; padding: 0 1rem;
+  border-radius: 10px; border: 1px solid var(--bordo);
+  background: var(--carta); color: var(--testo);
+  cursor: pointer;
+}
+.pulsante.primario { background: var(--primario); color: var(--primario-testo); border-color: var(--primario); }
+.pulsante.grande { min-height: 52px; padding: 0 1.6rem; font-size: 1.05rem; }
+.pulsante.piccolo { min-height: 34px; padding: 0 .7rem; font-size: .9rem; }
+.pulsante:disabled { opacity: .5; }
+input[type="text"] {
+  font: inherit; font-size: 16px; /* evita lo zoom su iPhone */
+  min-height: 44px; padding: 0 .8rem; width: 100%;
+  border-radius: 10px; border: 1px solid var(--bordo);
+  background: var(--sfondo); color: var(--testo);
+}
+.riga-pulsanti { display: flex; gap: .6rem; flex-wrap: wrap; }
+.riga-pulsanti.destra { justify-content: flex-end; }
+.riga-campo { display: flex; gap: .6rem; }
+
+/* Schermi */
+.schermo-centro {
+  min-height: 100vh; min-height: 100dvh;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 2rem 1.5rem; text-align: center; gap: .4rem;
+}
+.logo { border-radius: 22px; margin-bottom: .6rem; }
+
+/* Barre in alto */
+.barra-aggiorna { position: fixed; top: 0; left: 0; right: 0; z-index: 40; box-shadow: 0 2px 10px rgba(0,0,0,.2); }
+.barra-aggiorna, .barra-prova {
+  padding: calc(.5rem + env(safe-area-inset-top)) 1rem .5rem;
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  font-size: .92rem;
+}
+.barra-aggiorna { background: var(--primario); color: var(--primario-testo); font-weight: 600; }
+.barra-aggiorna button { min-height: 36px; background: var(--primario-testo); color: var(--primario); border: 0; }
+.barra-prova { background: var(--avviso-sfondo); color: var(--avviso-testo); justify-content: center; text-align: center; }
+
+/* Testata */
+.testata {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: calc(.7rem + env(safe-area-inset-top)) 1rem .7rem;
+  background: var(--sfondo);
+  border-bottom: 1px solid var(--bordo);
+}
+.barra-prova:not([hidden]) ~ #schermo-app .testata { padding-top: .7rem; }
+.testata h1 { margin: 0; }
+.stato-sync { font-size: .8rem; color: var(--tenue); text-align: right; }
+.stato-sync.attesa { color: var(--avviso-testo); }
+
+/* Contenuto */
+#contenuto {
+  padding: 1rem 1rem calc(var(--altezza-schede) + env(safe-area-inset-bottom) + 1.5rem);
+  max-width: 640px; margin: 0 auto;
+}
+.vuoto { text-align: center; padding: 3rem 1rem; }
+.scheda {
+  background: var(--carta); border: 1px solid var(--bordo); border-radius: 14px;
+  padding: 1rem; margin-bottom: 1rem;
+}
+.elenco { list-style: none; margin: .8rem 0 0; padding: 0; }
+.elenco li {
+  display: flex; align-items: center; justify-content: space-between; gap: .6rem;
+  padding: .55rem 0; border-top: 1px solid var(--bordo);
+}
+.elenco li.annullata .voce-testo { text-decoration: line-through; color: var(--tenue); }
+.voce-testo small { display: block; color: var(--tenue); }
+
+/* Schede in basso */
+.schede-basso {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  display: grid; grid-template-columns: repeat(6, 1fr);
+  background: var(--carta); border-top: 1px solid var(--bordo);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.schede-basso button {
+  position: relative;
+  height: var(--altezza-schede);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  font: inherit; font-size: .66rem; letter-spacing: -.01em;
+  background: none; border: 0; color: var(--tenue); cursor: pointer; padding: 0;
+}
+.schede-basso svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.schede-basso button.attiva { color: var(--primario); font-weight: 600; }
+.pallino { position: absolute; top: 8px; right: calc(50% - 16px); width: 8px; height: 8px; border-radius: 50%; background: var(--errore); }
+
+/* Finestra di conferma */
+.finestra-sfondo {
+  position: fixed; inset: 0; z-index: 50;
+  background: rgba(0, 0, 0, .45);
+  display: flex; align-items: flex-end; justify-content: center;
+  padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom));
+}
+.finestra {
+  background: var(--carta); border-radius: 16px; padding: 1.2rem;
+  width: 100%; max-width: 460px;
+}
+@media (min-width: 700px) { .finestra-sfondo { align-items: center; } }
+
+/* Messaggio volante */
+.avviso-volante {
+  position: fixed; z-index: 60;
+  left: 50%; transform: translateX(-50%);
+  bottom: calc(var(--altezza-schede) + env(safe-area-inset-bottom) + 12px);
+  max-width: calc(100% - 2rem);
+  background: var(--testo); color: var(--sfondo);
+  padding: .65rem 1rem; border-radius: 10px; font-size: .95rem;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .2);
+}
+.avviso-volante.errore { background: var(--errore); color: #fff; }

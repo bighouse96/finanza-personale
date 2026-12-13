@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Finanza personale</title>
+  <meta name="theme-color" content="#0f766e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Finanza">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icone/icona-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icone/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/stile.css">
+</head>
+<body>
+  <div id="barra-aggiorna" class="barra-aggiorna" hidden>
+    <span>Nuova versione disponibile</span>
+    <button type="button" id="btn-aggiorna">Aggiorna</button>
+  </div>
+  <div id="barra-prova" class="barra-prova" hidden>Modalità prova: Firebase spento, dati solo su questo dispositivo</div>
+
+  <!-- Avvio -->
+  <section id="schermo-avvio" class="schermo-centro">
+    <p class="tenue">Caricamento…</p>
+  </section>
+
+  <!-- Accesso -->
+  <section id="schermo-accesso" class="schermo-centro" hidden>
+    <img src="icone/icona-192.png" alt="" class="logo" width="96" height="96">
+    <h1>Finanza personale</h1>
+    <p id="accesso-messaggio" class="tenue">Accedi con il tuo account Google.</p>
+    <button type="button" id="btn-accedi" class="pulsante primario grande">Accedi con Google</button>
+  </section>
+
+  <!-- App -->
+  <div id="schermo-app" hidden>
+    <header class="testata">
+      <h1 id="titolo-sezione">Movimenti</h1>
+      <span id="stato-sync" class="stato-sync"></span>
+    </header>
+
+    <main id="contenuto">
+      <section class="sezione" data-sezione="movimenti">
+        <div class="vuoto"><p>Qui arriveranno i movimenti.</p><p class="tenue">Fase F1</p></div>
+      </section>
+      <section class="sezione" data-sezione="scadenze" hidden>
+        <div class="vuoto"><p>Qui arriveranno abbonamenti, rate e scadenze.</p><p class="tenue">Fase F2</p></div>
+      </section>
+      <section class="sezione" data-sezione="riepilogo" hidden>
+        <div class="vuoto"><p>Qui arriveranno i riepiloghi del mese e i budget.</p><p class="tenue">Fase F3</p></div>
+      </section>
+      <section class="sezione" data-sezione="risparmi" hidden>
+        <div class="vuoto"><p>Qui arriveranno obiettivi e patrimonio.</p><p class="tenue">Fase F4</p></div>
+      </section>
+      <section class="sezione" data-sezione="coppia" hidden>
+        <div class="vuoto"><p>Qui arriveranno le spese di coppia.</p><p class="tenue">Fase F5</p></div>
+      </section>
+      <section class="sezione" data-sezione="altro" hidden>
+        <div class="scheda">
+          <h2>Copia di sicurezza</h2>
+          <p id="copia-ultima" class="tenue"></p>
+          <p id="copia-promemoria" class="avviso" hidden>L'ultima copia ha più di 7 giorni: scaricane una nuova.</p>
+          <div class="riga-pulsanti">
+            <button type="button" id="btn-scarica" class="pulsante primario">Scarica copia</button>
+            <button type="button" id="btn-ripristina" class="pulsante">Ripristina da file</button>
+          </div>
+          <input type="file" id="file-ripristino" accept="application/json,.json" hidden>
+        </div>
+
+        <div class="scheda">
+          <h2>Prova dell'archivio</h2>
+          <p class="tenue">Salva una voce di prova per controllare che i dati arrivino. Scrivi l'importo all'italiana, ad esempio 1.200,50.</p>
+          <form id="form-prova" class="riga-campo" autocomplete="off">
+            <input type="text" id="prova-importo" inputmode="decimal" placeholder="Importo" aria-label="Importo di prova">
+            <button type="submit" class="pulsante primario">Salva</button>
+          </form>
+          <p id="prova-errore" class="errore" hidden></p>
+          <ul id="elenco-prove" class="elenco"></ul>
+        </div>
+
+        <div class="scheda">
+          <h2>Account</h2>
+          <p id="account-email" class="tenue"></p>
+          <button type="button" id="btn-esci" class="pulsante">Esci</button>
+        </div>
+
+        <p class="tenue centro">Versione <span id="versione-app"></span></p>
+      </section>
+    </main>
+
+    <nav class="schede-basso" aria-label="Sezioni">
+      <button type="button" data-vai="movimenti" class="attiva"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Movimenti</button>
+      <button type="button" data-vai="scadenze"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Scadenze</button>
+      <button type="button" data-vai="riepilogo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-6"/></svg>Riepilogo</button>
+      <button type="button" data-vai="risparmi"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M9 10.5h6"/></svg>Risparmi</button>
+      <button type="button" data-vai="coppia"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.5" cy="9" r="3"/><circle cx="15.5" cy="9" r="3"/><path d="M3 19c.8-3 3-4.5 5.5-4.5S13.2 16 14 19M11 15.2c1.2-.5 2.9-.7 4.5-.7 2.5 0 4.7 1.5 5.5 4.5"/></svg>Coppia</button>
+      <button type="button" data-vai="altro"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg>Altro<span id="pallino-altro" class="pallino" hidden></span></button>
+    </nav>
+  </div>
+
+  <!-- Finestra di conferma (al posto di confirm) -->
+  <div id="finestra" class="finestra-sfondo" hidden>
+    <div class="finestra" role="dialog" aria-modal="true" aria-labelledby="finestra-titolo">
+      <h2 id="finestra-titolo"></h2>
+      <p id="finestra-testo"></p>
+      <div class="riga-pulsanti destra">
+        <button type="button" id="finestra-no" class="pulsante">Annulla</button>
+        <button type="button" id="finestra-si" class="pulsante primario">Conferma</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Messaggi brevi (al posto di alert) -->
+  <div id="avviso" class="avviso-volante" role="status" aria-live="polite" hidden></div>
+
+  <script src="js/dati.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
