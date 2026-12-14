@@ -1,0 +1,12 @@
+/* ---------- F8: notifiche delle scadenze ---------- */
+.notifiche h3 { margin: .2rem 0 .4rem; font-size: 1rem; }
+.not-stato { display: flex; align-items: center; gap: .4rem; font-weight: 600; }
+.not-pallino { width: 10px; height: 10px; border-radius: 50%; background: var(--tenue); flex: none; }
+.not-pallino.acceso { background: var(--entrata); }
+.not-campo { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin: 0 0 .7rem; }
+.not-campo select {
+  min-height: 40px; padding: 0 .6rem; border: 1px solid var(--bordo); border-radius: 8px;
+  background: var(--sfondo); color: inherit; font: inherit; font-size: 1rem;
+}
+.not-ok { color: var(--entrata); font-weight: 600; }
+.not-divisore { border: 0; border-top: 1px solid var(--bordo); margin: 1rem 0 .8rem; }

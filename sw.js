@@ -1,5 +1,5 @@
 // Service worker: prima la cache. Aumentare VERSIONE a ogni modifica (anche VERSIONE_APP in js/app.js).
-const VERSIONE = 'finanza-0.5.1';
+const VERSIONE = 'finanza-0.6.0';
 const CACHE_SDK = 'finanza-sdk-10.14.1';
 const FILE = [
   './',
@@ -26,6 +26,9 @@ const FILE = [
   'js/calcoli-detrazioni.js',
   'css/detrazioni.css',
   'css/importa.css',
+  'css/notifiche.css',
+  'js/notifiche.js',
+  'js/calcoli-notifiche.js',
   'js/importa.js',
   'js/calcoli-importa.js',
   'lib/pdfjs/pdf.min.js',
@@ -78,4 +81,31 @@ self.addEventListener('fetch', (e) => {
     }))));
   }
   // Tutto il resto (Firestore, login Google) va in rete senza passare dalla cache.
+});
+
+// ---------- Notifiche delle scadenze (F8) ----------
+// Il Worker manda { titolo, testo, vai, tag } cifrato. iOS vuole sempre una notifica visibile per ogni push.
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (_) { d = {}; }
+  e.waitUntil(self.registration.showNotification(d.titolo || 'Finanza', {
+    body: d.testo || 'Scadenze in arrivo',
+    tag: d.tag || 'finanza',
+    icon: 'icone/icona-192.png',
+    data: { vai: d.vai === 'altro' ? 'altro' : 'scadenze' },
+  }));
+});
+
+// Tocco sulla notifica: si apre l'app (o si porta davanti) sulla sezione giusta.
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const sezione = (e.notification.data && e.notification.data.vai) || 'scadenze';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((finestre) => {
+    const aperta = finestre.find((f) => f.url.startsWith(self.registration.scope));
+    if (aperta) {
+      aperta.postMessage({ tipo: 'fp-vai', sezione });
+      return aperta.focus();
+    }
+    return self.clients.openWindow(new URL('./?vai=' + sezione, self.registration.scope).href);
+  }));
 });
