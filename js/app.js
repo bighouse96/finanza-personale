@@ -1,8 +1,9 @@
 // Finanza personale: avvio, accesso, sezioni, aggiornamenti e copia di sicurezza.
 // I dati passano tutti da window.Dati (js/dati.js).
 import { firebaseConfig } from './firebase-config.js';
+import { inizia as iniziaBlocco } from './blocco.js'; // F9
 
-const VERSIONE_APP = '0.6.0'; // uguale a VERSIONE in sw.js
+const VERSIONE_APP = '0.7.0'; // uguale a VERSIONE in sw.js
 const SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const GIORNI_PROMEMORIA_COPIA = 7;
 const D = window.Dati;
@@ -157,7 +158,8 @@ window.addEventListener('offline', aggiornaStatoSync);
 async function accedi() {
   const { auth, a } = stato.fb;
   const fornitore = new auth.GoogleAuthProvider();
-  fornitore.setCustomParameters({ prompt: 'select_account' });
+  // F9: dopo l'uscita dallo schermo di blocco si chiede a Google di rifare l'accesso (max_age 0).
+  fornitore.setCustomParameters(localStorage.getItem(CHIAVE_RIENTRO) ? { prompt: 'select_account', max_age: '0' } : { prompt: 'select_account' });
   try {
     await auth.signInWithPopup(a, fornitore);
   } catch (e) {
@@ -232,6 +234,7 @@ function entra(utente, motore) {
   stato.archivio = new D.Archivio(motore, { uid: utente.uid });
   $('account-email').textContent = 'Accesso come ' + utente.email;
   $('btn-esci').hidden = !stato.fb;
+  localStorage.removeItem(CHIAVE_RIENTRO); // F9
   mostraSchermo('app');
   aggiornaStatoSync();
   aggiornaInfoCopia();
@@ -266,6 +269,7 @@ function avviaSezioni() {
   registra('detrazioni'); // F6 (riquadro dentro Altro)
   registra('importa'); // F7 (riquadro dentro Altro)
   registra('notifiche'); // F8 (riquadro dentro Altro)
+  registra('blocco'); // F9 (riquadro dentro Altro)
 }
 
 function segnalaCambio(raccolta, daChi) {
@@ -439,6 +443,16 @@ $('btn-esci').addEventListener('click', async () => {
 
 // ---------- Avvio ----------
 
+// F9: il blocco parte per primo, prima che si veda qualsiasi dato. «Esci» dallo schermo di blocco esce dall'account.
+const CHIAVE_RIENTRO = 'fp-blocco-rientro';
+iniziaBlocco({
+  esci: async () => {
+    if (!stato.fb) return; // in prova il blocco si spegne e basta
+    localStorage.setItem(CHIAVE_RIENTRO, '1');
+    mostraSchermo('accesso');
+    await stato.fb.auth.signOut(stato.fb.a);
+  },
+});
 $('versione-app').textContent = VERSIONE_APP;
 registraServiceWorker();
 if (firebaseConfig) {
