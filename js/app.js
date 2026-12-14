@@ -2,7 +2,7 @@
 // I dati passano tutti da window.Dati (js/dati.js).
 import { firebaseConfig } from './firebase-config.js';
 
-const VERSIONE_APP = '0.2.0'; // uguale a VERSIONE in sw.js
+const VERSIONE_APP = '0.3.0'; // uguale a VERSIONE in sw.js
 const SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const GIORNI_PROMEMORIA_COPIA = 7;
 const D = window.Dati;
@@ -259,10 +259,11 @@ function avviaSezioni() {
   if (stato.sezioniAvviate) { segnalaCambio('tutto', 'app'); return; } // nuovo accesso: le sezioni ricaricano
   stato.sezioniAvviate = true;
   registra('movimenti'); // F1
-  // registra('scadenze'); // F2
-  // registra('riepilogo'); // F3
-  // registra('risparmi'); // F4
-  // registra('coppia'); // F5
+  registra('scadenze'); // F2
+  registra('riepilogo'); // F3
+  registra('risparmi'); // F4
+  registra('coppia'); // F5
+  registra('detrazioni'); // F6 (riquadro dentro Altro)
 }
 
 function segnalaCambio(raccolta, daChi) {
@@ -270,11 +271,12 @@ function segnalaCambio(raccolta, daChi) {
 }
 
 async function registra(nome) {
-  const elemento = document.querySelector(`.sezione[data-sezione="${nome}"]`);
+  const elemento = document.querySelector(`[data-sezione="${nome}"]`);
   const contesto = {
     nome,
     elemento,
     get archivio() { return stato.archivio; },
+    get utente() { return { uid: stato.utente.uid, email: stato.utente.email }; },
     D,
     C,
     avvisa,

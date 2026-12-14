@@ -282,8 +282,35 @@
   ];
   CATEGORIE_DI_PARTENZA.forEach(function (c, i) { c.ordine = i + 1; });
 
+  // ---------- Raccolte delle sezioni ----------
+
+  // Quelle qui sopra le conosce ogni versione. Le altre le dichiara ogni sezione nel proprio file
+  // e, alla prima voce, l'Archivio ne annota il nome in impostazioni/raccolta-<nome>: così la copia
+  // di sicurezza le trova anche se la sezione non è caricata.
+  var DI_BASE = Object.keys(RACCOLTE);
+  var RAMI = ['personale', 'coppia'];
+  var PREFISSO_ANNOTATA = 'raccolta-';
+  var ID_COPPIA = 'coppia'; // impostazioni/coppia: { idCoppia }
+
+  function nomeRaccoltaValido(nome) {
+    return typeof nome === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,40}$/.test(nome) && nome !== 'coppie';
+  }
+  function trova(nome) {
+    return Object.prototype.hasOwnProperty.call(RACCOLTE, nome) ? RACCOLTE[nome] : null;
+  }
+
+  /** Una sezione dichiara una raccolta propria: { ramo: 'personale'|'coppia', predefiniti, valida(voce) }. */
+  function aggiungiRaccolta(nome, definizione) {
+    var d = definizione || {};
+    if (!nomeRaccoltaValido(nome)) throw ErroreDati('Nome di raccolta non valido: ' + nome);
+    if (trova(nome)) throw ErroreDati('La raccolta «' + nome + '» esiste già.');
+    scelta(d.ramo, 'ramo', RAMI);
+    if (typeof d.valida !== 'function') throw ErroreDati('La raccolta «' + nome + '» non ha i controlli.');
+    RACCOLTE[nome] = { ramo: d.ramo, predefiniti: copia(d.predefiniti) || {}, valida: d.valida };
+  }
+
   function valida(raccolta, voce) {
-    var r = RACCOLTE[raccolta];
+    var r = trova(raccolta);
     if (!r) throw ErroreDati('Raccolta sconosciuta: ' + raccolta);
     r.valida(voce);
   }
@@ -337,16 +364,21 @@
     this.uid = opzioni.uid;
     this.idCoppia = opzioni.idCoppia || null;
     this.orologio = opzioni.orologio || function () { return Date.now(); };
+    this._giaAnnotate = {};
   }
 
-  Archivio.prototype.percorso = function (raccolta) {
-    var r = RACCOLTE[raccolta];
-    if (!r) throw ErroreDati('Raccolta sconosciuta: ' + raccolta);
-    if (r.ramo === 'coppia') {
+  Archivio.prototype._percorsoRamo = function (nome, ramo) {
+    if (ramo === 'coppia') {
       if (!this.idCoppia) throw ErroreDati('Lo spazio di coppia non è ancora stato creato.');
-      return 'coppie/' + this.idCoppia + '/' + raccolta;
+      return 'coppie/' + this.idCoppia + '/' + nome;
     }
-    return 'utenti/' + this.uid + '/' + raccolta;
+    return 'utenti/' + this.uid + '/' + nome;
+  };
+
+  Archivio.prototype.percorso = function (raccolta) {
+    var r = trova(raccolta);
+    if (!r) throw ErroreDati('Raccolta sconosciuta: ' + raccolta);
+    return this._percorsoRamo(raccolta, r.ramo);
   };
 
   Archivio.prototype.raccolteDisponibili = function () {
@@ -354,14 +386,97 @@
     return Object.keys(RACCOLTE).filter(function (k) { return RACCOLTE[k].ramo === 'personale' || self.idCoppia; });
   };
 
+  /** Annota il nome di una raccolta non di base. Se non riesce, il salvataggio della voce va avanti lo stesso. */
+  Archivio.prototype._annota = function (nome, ramo) {
+    var self = this;
+    if (DI_BASE.indexOf(nome) !== -1 || self._giaAnnotate[nome]) return Promise.resolve();
+    var percorso = self.percorso('impostazioni');
+    var id = PREFISSO_ANNOTATA + nome;
+    return self.motore.leggi(percorso, id).then(function (v) {
+      if (v) return;
+      return self.motore.scrivi(percorso, id, nuovaVoce({ nome: nome, ramo: ramo }, self.orologio(), id));
+    }).then(function () { self._giaAnnotate[nome] = true; }, function (e) {
+      console.warn('Raccolta non annotata: ' + nome, e);
+    });
+  };
+
+  /** { nome: ramo } delle raccolte annotate nei dati. */
+  Archivio.prototype._annotate = function () {
+    return this.elenco('impostazioni', { ancheAnnullati: true }).then(function (voci) {
+      var r = {};
+      voci.forEach(function (v) {
+        if (v.id.indexOf(PREFISSO_ANNOTATA) === 0 && nomeRaccoltaValido(v.nome) && RAMI.indexOf(v.ramo) !== -1) r[v.nome] = v.ramo;
+      });
+      return r;
+    });
+  };
+
+  // ---------- Spazio di coppia ----------
+  // Il documento coppie/{idCoppia} ha { membri: [email], nomi }. L'id è l'uid di chi lo crea:
+  // due dispositivi non ne creano due. Il collegamento sta in impostazioni/coppia.
+
+  /** Ritrova lo spazio di coppia, se c'è: imposta idCoppia e lo restituisce (altrimenti null). */
+  Archivio.prototype.apriCoppia = function () {
+    var self = this;
+    if (self.idCoppia) return Promise.resolve(self.idCoppia);
+    return self.leggi('impostazioni', ID_COPPIA).then(function (v) {
+      if (v && !v.annullato && idValido(v.idCoppia)) self.idCoppia = v.idCoppia;
+      return self.idCoppia;
+    });
+  };
+
+  function controllaCoppia(v) {
+    if (!Array.isArray(v.membri) || !v.membri.length || v.membri.some(function (m) { return typeof m !== 'string' || !m; })) {
+      throw ErroreDati('Lo spazio di coppia deve avere almeno un\'email.', 'membri');
+    }
+  }
+
+  Archivio.prototype._collegaCoppia = function (idCoppia) {
+    var percorso = this.percorso('impostazioni');
+    return this.motore.scrivi(percorso, ID_COPPIA, nuovaVoce({ idCoppia: idCoppia }, this.orologio(), ID_COPPIA));
+  };
+
+  /** Crea lo spazio di coppia: campi { membri: [email], nomi }. */
+  Archivio.prototype.creaCoppia = function (campi) {
+    var self = this;
+    return self.apriCoppia().then(function (gia) {
+      if (gia) throw ErroreDati('Lo spazio di coppia esiste già.');
+      var v = nuovaVoce(campi, self.orologio(), self.uid);
+      controllaCoppia(v);
+      return self.motore.scrivi('coppie', v.id, v)
+        .then(function () { return self._collegaCoppia(v.id); })
+        .then(function () { self.idCoppia = v.id; return v; });
+    });
+  };
+
+  /** Il documento dello spazio di coppia, o null. */
+  Archivio.prototype.leggiCoppia = function () {
+    var self = this;
+    return self.apriCoppia().then(function (id) { return id ? self.motore.leggi('coppie', id) : null; });
+  };
+
+  Archivio.prototype.aggiornaCoppia = function (cambi) {
+    var self = this;
+    return self.leggiCoppia().then(function (v) {
+      if (!v) throw ErroreDati('Lo spazio di coppia non è ancora stato creato.');
+      var n = modifica(v, cambi, self.orologio());
+      if (n === v) return v;
+      controllaCoppia(n);
+      return self.motore.scrivi('coppie', n.id, n).then(function () { return n; });
+    });
+  };
+
   Archivio.prototype.crea = function (raccolta, campi, id) {
     var self = this;
     return Promise.resolve().then(function () {
-      var r = RACCOLTE[raccolta];
+      var r = trova(raccolta);
       if (!r) throw ErroreDati('Raccolta sconosciuta: ' + raccolta);
       var v = nuovaVoce(Object.assign({}, r.predefiniti || {}, campi), self.orologio(), id);
       valida(raccolta, v);
-      return self.motore.scrivi(self.percorso(raccolta), v.id, v).then(function () { return v; });
+      var percorso = self.percorso(raccolta);
+      return self._annota(raccolta, r.ramo)
+        .then(function () { return self.motore.scrivi(percorso, v.id, v); })
+        .then(function () { return v; });
     });
   };
 
@@ -429,16 +544,42 @@
       .then(function (voci) { return anche ? voci : voci.filter(function (v) { return !v.annullato; }); });
   };
 
-  /** Copia di sicurezza: tutte le voci, annullate comprese. */
+  /**
+   * Copia di sicurezza: tutte le voci, annullate comprese. Ci sono anche le raccolte annotate
+   * nei dati da sezioni non caricate (`rami` dice dove stanno) e il documento di coppia.
+   */
   Archivio.prototype.esporta = function () {
     var self = this;
-    var nomi = this.raccolteDisponibili();
-    return Promise.all(nomi.map(function (n) { return self.motore.leggiTutti(self.percorso(n)); }))
-      .then(function (elenchi) {
+    return self.apriCoppia().then(function () { return self._annotate(); }).then(function (annotate) {
+      var tutti = {};
+      Object.keys(RACCOLTE).forEach(function (n) { tutti[n] = RACCOLTE[n].ramo; });
+      Object.keys(annotate).forEach(function (n) { if (!trova(n)) tutti[n] = annotate[n]; });
+      var nomi = Object.keys(tutti).filter(function (n) { return tutti[n] === 'personale' || self.idCoppia; });
+      var letture = nomi.map(function (n) { return self.motore.leggiTutti(self._percorsoRamo(n, tutti[n])); });
+      var coppia = self.idCoppia ? self.motore.leggi('coppie', self.idCoppia) : Promise.resolve(null);
+      return Promise.all([coppia, Promise.all(letture)]).then(function (letti) {
         var raccolte = {};
-        nomi.forEach(function (n, i) { raccolte[n] = elenchi[i]; });
-        return { app: 'finanza-personale', formato: 1, esportato: self.orologio(), idCoppia: self.idCoppia, raccolte: raccolte };
+        var rami = {};
+        nomi.forEach(function (n, i) { raccolte[n] = letti[1][i]; rami[n] = tutti[n]; });
+        return { app: 'finanza-personale', formato: 1, esportato: self.orologio(), idCoppia: self.idCoppia, coppia: letti[0], rami: rami, raccolte: raccolte };
       });
+    });
+  };
+
+  /** Se lo spazio di coppia manca, lo rimette com'era nella copia. */
+  Archivio.prototype._ripristinaCoppia = function (copiaJson) {
+    var self = this;
+    var c = copiaJson.coppia;
+    return self.apriCoppia().then(function (id) {
+      if (id || !c || !idValido(c.id) || c.id !== copiaJson.idCoppia || !Array.isArray(c.membri)) return;
+      return self.motore.scrivi('coppie', c.id, copia(c)).then(function () {
+        self.idCoppia = c.id;
+        var personali = copiaJson.raccolte.impostazioni;
+        // Se il collegamento è nella copia, lo rimette il ripristino delle voci.
+        if (Array.isArray(personali) && personali.some(function (v) { return v && v.id === ID_COPPIA; })) return;
+        return self._collegaCoppia(c.id);
+      });
+    });
   };
 
   /**
@@ -451,33 +592,47 @@
     if (!copiaJson || copiaJson.app !== 'finanza-personale' || typeof copiaJson.raccolte !== 'object') {
       return Promise.reject(ErroreDati('Il file non è una copia di Finanza personale.'));
     }
-    var lavori = [];
-    Object.keys(copiaJson.raccolte).forEach(function (nome) {
-      var voci = copiaJson.raccolte[nome];
-      var disponibile = RACCOLTE[nome] && (RACCOLTE[nome].ramo === 'personale' || self.idCoppia);
-      if (!disponibile || !Array.isArray(voci)) { esito.scartate += Array.isArray(voci) ? voci.length : 0; return; }
-      voci.forEach(function (voce) {
-        if (!voce || !idValido(voce.id) || !Number.isInteger(voce.schema)) { esito.scartate++; return; }
-        var percorso = self.percorso(nome);
-        lavori.push(self.motore.leggi(percorso, voce.id).then(function (attuale) {
-          if (!attuale) { esito.nuove++; return self.motore.scrivi(percorso, voce.id, copia(voce)); }
-          if (uguali(attuale, voce)) { esito.uguali++; return; }
-          var ora = self.orologio();
-          var prima = {};
-          Object.keys(Object.assign({}, attuale, voce)).forEach(function (k) {
-            if (k === 'storia' || k === 'modificato') return;
-            if (!uguali(attuale[k], voce[k])) prima[k] = copia(attuale[k]);
-          });
-          var nuova = copia(voce);
-          var storia = (attuale.storia || []).length >= (voce.storia || []).length ? attuale.storia : voce.storia;
-          nuova.storia = (storia || []).concat([{ quando: ora, cosa: 'ripristino-copia', prima: prima }]);
-          nuova.modificato = ora;
-          esito.sostituite++;
-          return self.motore.scrivi(percorso, voce.id, nuova);
-        }));
+    var rami = copiaJson.rami || {};
+    var annotate;
+    var daAnnotare = {};
+    function scrivi(percorso, voce) {
+      return self.motore.leggi(percorso, voce.id).then(function (attuale) {
+        if (!attuale) { esito.nuove++; return self.motore.scrivi(percorso, voce.id, copia(voce)); }
+        if (uguali(attuale, voce)) { esito.uguali++; return; }
+        var ora = self.orologio();
+        var prima = {};
+        Object.keys(Object.assign({}, attuale, voce)).forEach(function (k) {
+          if (k === 'storia' || k === 'modificato') return;
+          if (!uguali(attuale[k], voce[k])) prima[k] = copia(attuale[k]);
+        });
+        var nuova = copia(voce);
+        var storia = (attuale.storia || []).length >= (voce.storia || []).length ? attuale.storia : voce.storia;
+        nuova.storia = (storia || []).concat([{ quando: ora, cosa: 'ripristino-copia', prima: prima }]);
+        nuova.modificato = ora;
+        esito.sostituite++;
+        return self.motore.scrivi(percorso, voce.id, nuova);
       });
-    });
-    return Promise.all(lavori).then(function () { return esito; });
+    }
+    return self._ripristinaCoppia(copiaJson).then(function () { return self._annotate(); }).then(function (a) {
+      annotate = a;
+      var lavori = [];
+      Object.keys(copiaJson.raccolte).forEach(function (nome) {
+        var voci = copiaJson.raccolte[nome];
+        if (!Array.isArray(voci)) return;
+        // Una raccolta sconosciuta (sezione non caricata) si ripristina senza controllarne il contenuto.
+        var ramo = trova(nome) ? trova(nome).ramo : (rami[nome] === 'coppia' ? 'coppia' : annotate[nome] || 'personale');
+        if (!nomeRaccoltaValido(nome) || (ramo === 'coppia' && !self.idCoppia)) { esito.scartate += voci.length; return; }
+        voci.forEach(function (voce) {
+          if (!voce || !idValido(voce.id) || !Number.isInteger(voce.schema)) { esito.scartate++; return; }
+          daAnnotare[nome] = ramo;
+          lavori.push(scrivi(self._percorsoRamo(nome, ramo), voce));
+        });
+      });
+      return Promise.all(lavori);
+    }).then(function () {
+      // Dopo le voci: se la copia porta già l'annotazione, qui non se ne scrive un'altra.
+      return Promise.all(Object.keys(daAnnotare).map(function (n) { return self._annota(n, daAnnotare[n]); }));
+    }).then(function () { return esito; });
   };
 
   var Dati = {
@@ -494,6 +649,8 @@
     annulla: annulla,
     ripristina: ripristina,
     valida: valida,
+    aggiungiRaccolta: aggiungiRaccolta,
+    controlli: { testo: testo, centesimi: centesimi, data: data, scelta: scelta },
     Archivio: Archivio,
     MotoreMemoria: MotoreMemoria,
     MotoreLocale: MotoreLocale
