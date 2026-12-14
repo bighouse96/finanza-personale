@@ -166,10 +166,12 @@
   // ---------- Patrimonio ----------
 
   /**
-   * Patrimonio = saldi di tutti i conti attivi (compresi quelli daParte) + valore dei fondi attivi.
-   * { conti, investimenti, totale, righeConti: [{id, nome, saldo, daParte}], righeFondi: [{id, nome, valore}] }
+   * Patrimonio = saldi di tutti i conti attivi (compresi quelli daParte) + valore dei fondi attivi
+   * − quanto resta da pagare delle rate. `rate` = CalcoliScadenze.rate(ricorrenze, movimenti), facoltativo.
+   * { conti, investimenti, rate, totale, righeConti: [{id, nome, saldo, daParte}], righeFondi: [{id, nome, valore}],
+   *   righeRate: [{id, nome, residuo, mancanti}] (solo rate con residuo) }
    */
-  function patrimonio(conti, saldi, fondi, versamenti, valori, oggi) {
+  function patrimonio(conti, saldi, fondi, versamenti, valori, oggi, rate) {
     var righeConti = attivi(conti).slice().sort(function (a, b) { return (a.ordine || 0) - (b.ordine || 0); }).map(function (c) {
       return { id: c.id, nome: c.nome, saldo: (saldi && saldi[c.id]) || 0, daParte: !!c.daParte };
     });
@@ -179,7 +181,13 @@
     });
     var tc = righeConti.reduce(function (t, r) { return t + r.saldo; }, 0);
     var ti = righeFondi.reduce(function (t, r) { return t + r.valore; }, 0);
-    return { conti: tc, investimenti: ti, totale: tc + ti, righeConti: righeConti, righeFondi: righeFondi };
+    var righeRate = (rate || []).filter(function (x) {
+      return x && x.ricorrenza && x.stato && Number.isInteger(x.stato.residuo) && x.stato.residuo > 0;
+    }).map(function (x) {
+      return { id: x.ricorrenza.id, nome: x.ricorrenza.nome, residuo: x.stato.residuo, mancanti: x.stato.mancanti };
+    });
+    var tr = righeRate.reduce(function (t, r) { return t + r.residuo; }, 0);
+    return { conti: tc, investimenti: ti, rate: tr, totale: tc + ti - tr, righeConti: righeConti, righeFondi: righeFondi, righeRate: righeRate };
   }
 
   // ---------- Storia leggibile ----------

@@ -2,14 +2,16 @@
 // Contratto: sessioni/dati.md («Sezioni»). Dati propri: sessioni/dati-risparmi.md. Calcoli in js/calcoli-risparmi.js.
 // Solo numeri: nessun consiglio di investimento.
 import './calcoli-risparmi.js';
+import './calcoli-scadenze.js';
 
 const R = window.CalcoliRisparmi;
+const S = window.CalcoliScadenze;
 const CHIAVE_BOZZA = 'fp-bozza-obiettivo';
 const MIE = ['obiettivi', 'fondi', 'versamenti-fondo', 'valori-fondo'];
 const ID_ALLIANZ = 'allianz';
 
 let ctx, D, C;
-const s = { conti: [], movimenti: [], obiettivi: [], fondi: [], versamenti: [], valori: [], annullati: false };
+const s = { conti: [], movimenti: [], ricorrenze: [], obiettivi: [], fondi: [], versamenti: [], valori: [], annullati: false };
 let principale = null;
 
 // ---------- Aiuti ----------
@@ -55,8 +57,8 @@ const LISTE = { obiettivi: 'obiettivi', fondi: 'fondi', 'versamenti-fondo': 'ver
 async function ricarica() {
   try {
     const a = ctx.archivio;
-    const letti = await Promise.all(['conti', 'movimenti', ...MIE].map((r) => a.elenco(r, { ancheAnnullati: true })));
-    [s.conti, s.movimenti, s.obiettivi, s.fondi, s.versamenti, s.valori] = letti;
+    const letti = await Promise.all(['conti', 'movimenti', 'ricorrenze', ...MIE].map((r) => a.elenco(r, { ancheAnnullati: true })));
+    [s.conti, s.movimenti, s.ricorrenze, s.obiettivi, s.fondi, s.versamenti, s.valori] = letti;
   } catch (e) {
     principale.replaceChildren(el('div', { class: 'vuoto' }, el('p', { class: 'errore' }, 'Non riesco a leggere i dati: ' + e.message)));
     return;
@@ -72,7 +74,7 @@ function disegna() {
 // ---------- Patrimonio ----------
 
 function schedaPatrimonio(sl) {
-  const p = R.patrimonio(s.conti, sl, s.fondi, s.versamenti, s.valori, oggi());
+  const p = R.patrimonio(s.conti, sl, s.fondi, s.versamenti, s.valori, oggi(), S.rate(s.ricorrenze, s.movimenti));
   const riga = (nome, importo, nota, classe) => el('div', { class: 'ris-riga' + (classe ? ' ' + classe : '') },
     el('span', {}, nome, nota ? el('small', { class: 'tenue' }, nota) : null),
     el('strong', { class: importo < 0 ? 'negativo' : null }, euro(importo)));
@@ -84,7 +86,9 @@ function schedaPatrimonio(sl) {
     p.righeFondi.length
       ? p.righeFondi.map((r) => riga(r.nome, r.valore, r.senzaValore ? 'valore mai scritto: conto il versato' : null, 'ris-sotto'))
       : el('p', { class: 'tenue ris-sotto' }, 'Nessun investimento.'),
-    el('p', { class: 'tenue piccolo' }, 'Saldi di tutti i conti, compresi quelli da parte, più il valore degli investimenti.'));
+    p.rate ? riga('Rate da pagare', -p.rate, null, 'ris-gruppo') : null,
+    p.righeRate.map((r) => riga(r.nome, -r.residuo, r.mancanti + (r.mancanti === 1 ? ' rata' : ' rate'), 'ris-sotto')),
+    el('p', { class: 'tenue piccolo' }, 'Saldi di tutti i conti, compresi quelli da parte, più il valore degli investimenti, meno quanto resta da pagare delle rate.'));
 }
 
 // ---------- Obiettivi ----------
@@ -452,7 +456,7 @@ export default {
       if (daChi === ctx.nome) return;
       if (raccolta === 'tutto') { chiudiPannello(); ricarica(); return; }
       // Il pannello aperto resta com'è: si aggiorna solo la pagina sotto.
-      if (raccolta === 'conti' || raccolta === 'movimenti' || MIE.includes(raccolta)) ricarica();
+      if (raccolta === 'conti' || raccolta === 'movimenti' || raccolta === 'ricorrenze' || MIE.includes(raccolta)) ricarica();
     });
     await ricarica();
   },

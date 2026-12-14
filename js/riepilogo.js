@@ -8,6 +8,7 @@ const SCELTE_MESI = [6, 12];
 
 let ctx, D, C;
 let vista = null; // contenitore della schermata: il pannello dei budget sta accanto e non si cancella ridisegnando
+// movimenti: già passati da R.laTuaParte (spese di coppia per la sola parte dell'utente).
 const s = { mese: null, nMesi: 6, categorie: [], movimenti: [], budget: [], errore: null };
 
 // ---------- Aiuti ----------
@@ -72,12 +73,24 @@ async function ricarica() {
       a.elenco('movimenti'),
       a.elenco(RACCOLTA, { ancheAnnullati: true }),
     ]);
-    Object.assign(s, { categorie, movimenti, budget, errore: null });
+    Object.assign(s, { categorie, movimenti: R.laTuaParte(movimenti, await speseCoppia()), budget, errore: null });
   } catch (e) {
     console.error('Riepilogo', e);
     s.errore = e.message;
   }
   disegna();
+}
+
+// Spese di coppia (ramo coppia), per contare la sola parte dell'utente. Senza spazio di coppia: nessuna.
+async function speseCoppia() {
+  const a = ctx.archivio;
+  try {
+    if (!a.apriCoppia || !(await a.apriCoppia())) return [];
+    return await a.elenco('spese', { ancheAnnullati: true });
+  } catch (e) {
+    console.warn('Riepilogo: spese di coppia non lette, contano per intero', e);
+    return [];
+  }
 }
 
 // ---------- Disegno ----------
@@ -167,7 +180,8 @@ function disegnaCategorie() {
   return el('section', { class: 'scheda' }, testata,
     el('ul', { class: 'rp-elenco' }, spese.map((k) => el('li', { class: 'rp-categoria' },
       el('div', { class: 'rp-riga' }, el('span', { class: 'rp-nome' }, k.nome), el('span', { class: 'rp-num' }, importo(k.importo))),
-      barra(Math.round(k.importo * 100 / max), 'spesa')))));
+      barra(Math.round(k.importo * 100 / max), 'spesa')))),
+    R.ciSonoCoppia(s.movimenti, s.mese) ? el('p', { class: 'tenue piccolo' }, 'spese di coppia: conta la tua parte') : null);
 }
 
 function grafico(mesi) {
@@ -306,7 +320,7 @@ export default {
     ctx.suCambio((raccolta, daChi) => {
       if (daChi === 'riepilogo') return;
       if (raccolta === 'tutto') chiudiPannello();
-      if (['tutto', 'movimenti', 'categorie', RACCOLTA].includes(raccolta)) ricarica();
+      if (['tutto', 'movimenti', 'categorie', 'coppia', 'spese', 'pareggi', RACCOLTA].includes(raccolta)) ricarica();
     });
     await ricarica();
   },

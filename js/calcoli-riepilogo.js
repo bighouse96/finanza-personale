@@ -2,6 +2,7 @@
  * Calcoli della sezione Riepilogo (F3): il mese in numeri, spese per categoria, andamento, budget.
  * Puro JavaScript: nel browser window.CalcoliRiepilogo, in Node require. Importi in centesimi interi.
  * Contano solo entrate e uscite non annullate: i giroconti non sono né entrate né uscite.
+ * Spese di coppia: prima passare i movimenti da laTuaParte (conta solo la parte dell'utente).
  */
 (function (radice) {
   'use strict';
@@ -19,6 +20,33 @@
     var r = {};
     (voci || []).forEach(function (v) { if (v && v.id) r[v.id] = v; });
     return r;
+  }
+
+  /**
+   * Spese di coppia: conta la parte dell'utente (decisione 2026-12-14, correzioni-coppia-rate).
+   * Restituisce una copia dei movimenti, mai modificati, da dare agli altri calcoli:
+   * - uscita collegata a una spesa di coppia viva (`spesaCoppia`): conta la quota di a (`quotaA`),
+   *   in proporzione se l'importo del movimento è diverso da quello della spesa;
+   * - entrata collegata a un pareggio (`pareggioCoppia`): non conta, la quota della partner è già tolta;
+   * - un pareggio pagato dall'utente resta un'uscita: è la sua parte di spese pagate dalla partner.
+   * Spesa sconosciuta o annullata: il movimento conta per intero, come un movimento normale.
+   * Ogni voce cambiata ha `coppia: true` (e `intero` = importo vero).
+   */
+  function laTuaParte(movimenti, spese) {
+    var sp = perId(spese);
+    return (movimenti || []).map(function (m) {
+      if (!m) return m;
+      if (m.pareggioCoppia && m.tipo === 'entrata') return Object.assign({}, m, { importo: 0, intero: m.importo, coppia: true });
+      var s = m.spesaCoppia && m.tipo === 'uscita' ? sp[m.spesaCoppia] : null;
+      if (!s || s.annullato || !Number.isInteger(s.importo) || s.importo <= 0 || !Number.isInteger(s.quotaA) || !Number.isInteger(m.importo)) return m;
+      var parte = m.importo === s.importo ? s.quotaA : Math.round(m.importo * s.quotaA / s.importo);
+      return Object.assign({}, m, { importo: parte, intero: m.importo, coppia: true });
+    });
+  }
+
+  /** true se nel mese c'è almeno un movimento vivo contato con la sola tua parte. */
+  function ciSonoCoppia(movimenti, mese) {
+    return contano(movimenti).some(function (m) { return m.coppia && delMese(m, mese); });
   }
 
   /** "2026-12-14" → "2026-12". */
@@ -70,7 +98,7 @@
       var id = cat[m.categoria] ? m.categoria : '';
       somme[id] = (somme[id] || 0) + m.importo;
     });
-    return Object.keys(somme).map(function (id) {
+    return Object.keys(somme).filter(function (id) { return somme[id] !== 0; }).map(function (id) {
       var k = cat[id];
       return { categoria: id || null, nome: k ? k.nome : 'Senza categoria', importo: somme[id], colore: k ? k.colore || null : null, ordine: k ? k.ordine || 0 : 9999 };
     }).sort(function (a, b) {
@@ -136,6 +164,8 @@
 
   var CalcoliRiepilogo = {
     SOGLIA_ATTENZIONE: SOGLIA_ATTENZIONE,
+    laTuaParte: laTuaParte,
+    ciSonoCoppia: ciSonoCoppia,
     meseDi: meseDi,
     spostaMese: spostaMese,
     percentuale: percentuale,
