@@ -1,0 +1,153 @@
+/*
+ * Calcoli della sezione Riepilogo (F3): il mese in numeri, spese per categoria, andamento, budget.
+ * Puro JavaScript: nel browser window.CalcoliRiepilogo, in Node require. Importi in centesimi interi.
+ * Contano solo entrate e uscite non annullate: i giroconti non sono né entrate né uscite.
+ */
+(function (radice) {
+  'use strict';
+
+  var SOGLIA_ATTENZIONE = 80; // oltre l'80% del tetto
+  var GRUPPI = ['lavoro', 'extra', 'altro'];
+
+  function contano(movimenti) {
+    return (movimenti || []).filter(function (m) {
+      return m && !m.annullato && (m.tipo === 'entrata' || m.tipo === 'uscita') && Number.isInteger(m.importo);
+    });
+  }
+  function delMese(m, mese) { return typeof m.data === 'string' && m.data.slice(0, 7) === mese; }
+  function perId(voci) {
+    var r = {};
+    (voci || []).forEach(function (v) { if (v && v.id) r[v.id] = v; });
+    return r;
+  }
+
+  /** "2026-12-14" → "2026-12". */
+  function meseDi(data) { return String(data).slice(0, 7); }
+
+  /** spostaMese("2026-12", 1) → "2027-01". */
+  function spostaMese(mese, n) {
+    var a = +mese.slice(0, 4), m = +mese.slice(5, 7) - 1 + n;
+    a += Math.floor(m / 12);
+    m = ((m % 12) + 12) % 12;
+    return a + '-' + (m < 9 ? '0' : '') + (m + 1);
+  }
+
+  /** Percentuale intera arrotondata, null se il totale è 0. */
+  function percentuale(parte, totale) {
+    if (!totale) return null;
+    return Math.round(parte * 100 / totale);
+  }
+
+  /**
+   * Il mese in numeri: { entrate: { lavoro, extra, altro, totale }, uscite, rimasto, percentuale }.
+   * Il gruppo viene dalla categoria; senza categoria (o sconosciuta) un'entrata va in «altro».
+   * percentuale = rimasto / entrate (null se non ci sono entrate).
+   */
+  function mese(movimenti, categorie, mese) {
+    var cat = perId(categorie);
+    var e = { lavoro: 0, extra: 0, altro: 0, totale: 0 };
+    var u = 0;
+    contano(movimenti).forEach(function (m) {
+      if (!delMese(m, mese)) return;
+      if (m.tipo === 'uscita') { u += m.importo; return; }
+      var k = cat[m.categoria];
+      var g = k && GRUPPI.indexOf(k.gruppo) !== -1 ? k.gruppo : 'altro';
+      e[g] += m.importo;
+      e.totale += m.importo;
+    });
+    return { entrate: e, uscite: u, rimasto: e.totale - u, percentuale: percentuale(e.totale - u, e.totale) };
+  }
+
+  /**
+   * Uscite del mese per categoria, dalla più grande: [{ categoria, nome, importo, colore }].
+   * A parità di importo vale l'ordine delle categorie. Senza categoria: categoria null, «Senza categoria».
+   */
+  function spesePerCategoria(movimenti, categorie, mese) {
+    var cat = perId(categorie);
+    var somme = {};
+    contano(movimenti).forEach(function (m) {
+      if (m.tipo !== 'uscita' || !delMese(m, mese)) return;
+      var id = cat[m.categoria] ? m.categoria : '';
+      somme[id] = (somme[id] || 0) + m.importo;
+    });
+    return Object.keys(somme).map(function (id) {
+      var k = cat[id];
+      return { categoria: id || null, nome: k ? k.nome : 'Senza categoria', importo: somme[id], colore: k ? k.colore || null : null, ordine: k ? k.ordine || 0 : 9999 };
+    }).sort(function (a, b) {
+      return b.importo - a.importo || a.ordine - b.ordine || (a.nome < b.nome ? -1 : 1);
+    }).map(function (r) { delete r.ordine; return r; });
+  }
+
+  /** Gli ultimi n mesi fino a fine compreso, dal più vecchio: [{ mese, entrate, uscite, rimasto }]. */
+  function andamento(movimenti, fine, n) {
+    var r = [];
+    var indice = {};
+    for (var i = n - 1; i >= 0; i--) {
+      var m = spostaMese(fine, -i);
+      indice[m] = r.length;
+      r.push({ mese: m, entrate: 0, uscite: 0, rimasto: 0 });
+    }
+    contano(movimenti).forEach(function (mv) {
+      var j = indice[meseDi(mv.data)];
+      if (j === undefined) return;
+      if (mv.tipo === 'entrata') r[j].entrate += mv.importo; else r[j].uscite += mv.importo;
+    });
+    r.forEach(function (x) { x.rimasto = x.entrate - x.uscite; });
+    return r;
+  }
+
+  /** Livello di un budget: 'ok', 'attenzione' (oltre l'80%), 'superato' (oltre il 100%). */
+  function livello(speso, tetto) {
+    if (speso > tetto) return 'superato';
+    if (speso * 100 > tetto * SOGLIA_ATTENZIONE) return 'attenzione';
+    return 'ok';
+  }
+
+  /**
+   * Budget del mese: [{ id, categoria, nome, tetto, speso, percentuale, livello }].
+   * Solo budget non annullati di categorie esistenti e non annullate. Ordine: superati, poi
+   * in attenzione, poi gli altri, ognuno nell'ordine delle categorie.
+   */
+  function statoBudget(budget, movimenti, categorie, mese) {
+    var cat = perId(categorie);
+    var spese = {};
+    spesePerCategoria(movimenti, categorie, mese).forEach(function (s) { if (s.categoria) spese[s.categoria] = s.importo; });
+    var peso = { superato: 0, attenzione: 1, ok: 2 };
+    return (budget || []).filter(function (b) {
+      var k = b && cat[b.categoria];
+      return b && !b.annullato && k && !k.annullato && Number.isInteger(b.tetto) && b.tetto > 0;
+    }).map(function (b) {
+      var k = cat[b.categoria];
+      var speso = spese[b.categoria] || 0;
+      return { id: b.id, categoria: b.categoria, nome: k.nome, ordine: k.ordine || 0, tetto: b.tetto, speso: speso, percentuale: percentuale(speso, b.tetto), livello: livello(speso, b.tetto) };
+    }).sort(function (a, b) {
+      return peso[a.livello] - peso[b.livello] || a.ordine - b.ordine || (a.nome < b.nome ? -1 : 1);
+    }).map(function (r) { delete r.ordine; return r; });
+  }
+
+  /** Id fisso del budget di una categoria: due dispositivi non ne creano due. */
+  function idBudget(idCategoria) { return 'budget-' + idCategoria; }
+
+  /** Centesimi → euro interi arrotondati (per la tabella dei mesi). */
+  function euroInteri(c) {
+    var r = Math.round(Math.abs(c) / 100); // arrotonda allo stesso modo positivi e negativi
+    return c < 0 && r ? -r : r;
+  }
+
+  var CalcoliRiepilogo = {
+    SOGLIA_ATTENZIONE: SOGLIA_ATTENZIONE,
+    meseDi: meseDi,
+    spostaMese: spostaMese,
+    percentuale: percentuale,
+    mese: mese,
+    spesePerCategoria: spesePerCategoria,
+    andamento: andamento,
+    livello: livello,
+    statoBudget: statoBudget,
+    idBudget: idBudget,
+    euroInteri: euroInteri
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = CalcoliRiepilogo;
+  else radice.CalcoliRiepilogo = CalcoliRiepilogo;
+})(typeof window !== 'undefined' ? window : this);

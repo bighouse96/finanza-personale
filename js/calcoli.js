@@ -154,15 +154,19 @@
     return importo > 20000 && importo > mediana * 20;
   }
 
-  var ETICHETTE = { data: 'data', importo: 'importo', tipo: 'tipo', conto: 'conto', contoA: 'verso', categoria: 'categoria', nota: 'nota', tramite: 'tramite' };
+  var ETICHETTE = { data: 'data', importo: 'importo', tipo: 'tipo', conto: 'conto', contoA: 'verso', categoria: 'categoria', nota: 'nota', tramite: 'tramite', detraibile: 'detraibile 730' };
+  var TIPI_DETRAIBILI = { farmaci: 'farmaci', dispositivi: 'dispositivi medici', ssn: 'visita SSN', private: 'visita privata', veterinarie: 'veterinario' };
+  var DATA_ISO = /^\d{4}-\d{2}-\d{2}$/;
 
   function valoreLeggibile(campo, v, nomi) {
     if (v == null || v === '') return '—';
+    if (Array.isArray(v)) return v.length ? v.map(function (x) { return valoreLeggibile(campo, x, nomi); }).join(', ') : '—';
     if (campo === 'importo' && Number.isInteger(v)) return centesimiInTesto(v) + ' €';
     if ((campo === 'conto' || campo === 'contoA') && nomi && nomi.conti && nomi.conti[v]) return nomi.conti[v];
     if (campo === 'categoria' && nomi && nomi.categorie && nomi.categorie[v]) return nomi.categorie[v];
-    if (campo === 'data' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return v.split('-').reverse().join('/');
+    if (typeof v === 'string' && DATA_ISO.test(v)) return v.split('-').reverse().join('/');
     if (campo === 'tramite' && v === 'paypal') return 'PayPal';
+    if (campo === 'detraibile' && TIPI_DETRAIBILI[v]) return TIPI_DETRAIBILI[v];
     return String(v);
   }
 

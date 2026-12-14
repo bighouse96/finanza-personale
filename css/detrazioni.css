@@ -1,0 +1,24 @@
+/* Sezione Detrazioni 730 (F6) e casella «Detraibile» nell'inserimento. */
+.parte-detraibile .avviso { margin-top: .5rem; }
+
+.detrazioni .piccolo { font-size: .85rem; }
+.det-testata { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .4rem; }
+.det-testata h2 { margin: 0; flex: 1 1 auto; }
+.det-anno { display: flex; align-items: center; gap: .4rem; }
+.det-anno strong { min-width: 3.2rem; text-align: center; font-variant-numeric: tabular-nums; }
+
+.det-riepilogo { margin: .6rem 0; }
+.det-tabella { width: 100%; border-collapse: collapse; margin-bottom: .5rem; }
+.det-tabella th, .det-tabella td { text-align: left; padding: .3rem .2rem; border-bottom: 1px solid var(--bordo); font-weight: normal; }
+.detrazioni .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.det-contanti { color: var(--avviso-testo); background: var(--avviso-sfondo); padding: 0 .3rem; border-radius: 4px; font-size: .85rem; }
+
+.det-elenco { list-style: none; margin: 0; padding: 0; }
+.det-elenco li { display: grid; grid-template-columns: 3rem 1fr auto; gap: .5rem; align-items: baseline; padding: .4rem 0; border-bottom: 1px solid var(--bordo); }
+.det-elenco li.contanti { background: var(--avviso-sfondo); color: var(--avviso-testo); }
+.det-data { color: var(--tenue); font-variant-numeric: tabular-nums; }
+.det-testo small { display: block; color: var(--tenue); }
+.det-elenco li.contanti .det-testo small, .det-elenco li.contanti .det-data { color: inherit; }
+
+/* iframe di stampa: fuori dalla vista ma vivo (Safari stampa da lì). */
+.det-cornice-stampa { position: fixed; right: 0; bottom: 0; width: 0; height: 0; border: 0; visibility: hidden; }

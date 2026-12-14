@@ -1,0 +1,23 @@
+/* Sezione Coppia (F5). Usa le classi comuni di stile.css (scheda, chip, riga-mov, pannello). */
+.coppia-saldo { padding: 1rem; text-align: center; }
+.coppia-frase { font-size: 1.45rem; font-weight: 700; margin: 0 0 .8rem; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.coppia-saldo.pari .coppia-frase { color: var(--entrata); }
+.coppia-saldo .pulsante { min-height: 48px; }
+.coppia > .spunta { margin: 0 0 .2rem; }
+.mese-coppia h3 { font-size: .95rem; }
+.mese-riepilogo { font-size: .8rem; margin: -.2rem .2rem .35rem; font-variant-numeric: tabular-nums; }
+.riga-mov.spesa-coppia .mov-importo { color: var(--testo); }
+.riga-mov.pareggio-coppia .mov-importo { color: var(--entrata); }
+.riga-mov.pareggio-coppia.annullato .mov-importo { color: var(--tenue); }
+.coppia-piede { text-align: center; margin: 1.2rem 0 4.5rem; font-size: .9rem; }
+.coppia-divisioni { grid-template-columns: 1fr 1fr; }
+.coppia-anteprima {
+  display: flex; flex-direction: column; gap: .15rem; margin: .4rem 0 0; padding: .55rem .7rem;
+  border-radius: 10px; background: var(--carta); border: 1px solid var(--primario); font-variant-numeric: tabular-nums;
+}
+.coppia-anteprima[hidden] { display: none; }
+.coppia-spunta { margin-top: .4rem; color: var(--testo); font-size: .95rem; white-space: normal; }
+.barra-salva .riga-pulsanti { flex-wrap: nowrap; }
+.barra-salva .riga-pulsanti .pulsante.primario { flex: 1; }
+.form-mov > label.etichetta, form.scheda > label.etichetta { display: block; }
+form.scheda > input[type="text"] { margin-bottom: .2rem; }

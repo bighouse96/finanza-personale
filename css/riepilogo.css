@@ -1,0 +1,76 @@
+/* Sezione Riepilogo (F3). Classi con prefisso rp-: non toccano le altre sezioni. */
+.riepilogo { --rp-attenzione: #b54708; }
+@media (prefers-color-scheme: dark) { .riepilogo { --rp-attenzione: #fdb022; } }
+
+.rp-num, .rp-pct, .rp-tabella td { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Mese scelto */
+.rp-testata { display: flex; align-items: center; gap: .5rem; margin-bottom: .8rem; }
+.rp-freccia { min-width: 48px; padding: 0; font-size: 1.1rem; }
+.rp-titolo { flex: 1; text-align: center; min-width: 0; }
+.rp-titolo h2 { margin: 0; font-size: 1.2rem; }
+.rp-oggi { font-size: .85rem; display: inline-block; min-height: 24px; }
+
+/* Righe con nome e importo */
+.rp-riga { display: flex; justify-content: space-between; align-items: baseline; gap: .8rem; padding: .15rem 0; }
+.rp-forte { font-weight: 600; font-size: 1.05rem; padding-top: .35rem; }
+.rp-sotto { padding-left: 1rem; color: var(--tenue); font-size: .92rem; }
+.rp-entrate .rp-num { color: var(--entrata); }
+.rp-uscite .rp-num { color: var(--uscita); }
+.rp-rimasto {
+  display: grid; grid-template-columns: 1fr auto auto; align-items: baseline; gap: .6rem;
+  margin-top: .6rem; padding-top: .6rem; border-top: 1px solid var(--bordo); font-weight: 600;
+}
+.rp-rimasto strong { font-size: 1.5rem; letter-spacing: -.02em; }
+.rp-rimasto.positivo strong { color: var(--entrata); }
+.rp-rimasto.negativo strong { color: var(--uscita); }
+.rp-rimasto .rp-pct { color: var(--tenue); min-width: 3ch; text-align: right; }
+
+/* Schede con titolo e tasto */
+.rp-testata-scheda { display: flex; justify-content: space-between; align-items: center; gap: .6rem; margin-bottom: .4rem; }
+.rp-testata-scheda .etichetta { margin: 0; }
+.rp-elenco { list-style: none; margin: 0; padding: 0; }
+.rp-elenco li { padding: .45rem 0; border-top: 1px solid var(--bordo); }
+.rp-elenco li:first-child { border-top: 0; }
+.rp-nome { min-width: 0; overflow-wrap: anywhere; }
+.rp-nome small { display: block; font-size: .8rem; font-weight: 600; }
+
+/* Barre */
+.rp-riga-barra { display: flex; align-items: center; gap: .6rem; margin-top: .25rem; }
+.rp-riga-barra .rp-barra { flex: 1; }
+.rp-riga-barra .rp-pct { min-width: 4ch; text-align: right; font-size: .85rem; color: var(--tenue); }
+.rp-barra { height: 10px; border-radius: 5px; background: var(--bordo); overflow: hidden; margin-top: .25rem; }
+.rp-riga-barra .rp-barra { margin-top: 0; }
+.rp-barra-piena { height: 100%; border-radius: 5px; background: var(--primario); }
+.rp-barra.spesa .rp-barra-piena { background: var(--uscita); opacity: .75; }
+
+/* Budget: un colore per livello (barra) e un segno nel testo (⚠ / !) */
+.rp-budget.attenzione .rp-barra-piena { background: var(--rp-attenzione); }
+.rp-budget.attenzione .rp-nome small, .rp-budget.attenzione .rp-pct { color: var(--rp-attenzione); }
+.rp-budget.superato .rp-barra-piena { background: var(--uscita); }
+.rp-budget.superato .rp-nome, .rp-budget.superato .rp-pct { color: var(--uscita); font-weight: 600; }
+.rp-budget.superato { background: var(--avviso-sfondo); margin: 0 -1rem; padding-left: 1rem; padding-right: 1rem; }
+
+/* Andamento */
+.rp-scelta { display: flex; gap: .3rem; }
+.rp-scelta .pulsante.attiva { background: var(--primario); color: var(--primario-testo); border-color: var(--primario); }
+.rp-grafico { display: block; width: 100%; height: auto; max-height: 160px; margin: .4rem 0 .2rem; }
+.rp-asse { stroke: var(--bordo); stroke-width: 1; }
+.rp-scelto { fill: var(--bordo); opacity: .55; }
+.rp-g-entrate { fill: var(--entrata); }
+.rp-g-uscite { fill: var(--uscita); }
+.rp-g-mese { fill: var(--tenue); font-size: 9px; }
+.rp-legenda { font-size: .8rem; margin: 0 0 .4rem; }
+.rp-quadretto { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 .25rem 0 0; vertical-align: -1px; }
+.rp-quadretto.entrate { background: var(--entrata); }
+.rp-quadretto.uscite { background: var(--uscita); margin-left: .2rem; }
+.rp-tabella { width: 100%; border-collapse: collapse; font-size: .92rem; }
+.rp-tabella th, .rp-tabella td { padding: .3rem .2rem; text-align: right; border-top: 1px solid var(--bordo); }
+.rp-tabella thead th { font-weight: 400; color: var(--tenue); font-size: .8rem; border-top: 0; }
+.rp-tabella th[scope="row"] { text-align: left; font-weight: 400; }
+.rp-tabella th[scope="row"] .link { min-height: 32px; }
+.rp-tabella tr.scelto { font-weight: 600; }
+.rp-tabella tr.scelto th .link { font-weight: 600; }
+
+/* Pannello dei budget */
+.rp-form-budget .riga-saldo label { overflow-wrap: anywhere; }

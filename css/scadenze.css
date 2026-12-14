@@ -1,0 +1,56 @@
+/* Sezione Scadenze (F2). Usa le variabili e le classi comuni di stile.css (scheda, chip, pannello). */
+.scadenze, .scadenze ~ .pannello { --scad-entrata: #15803d; --scad-uscita: #b42318; }
+@media (prefers-color-scheme: dark) { .scadenze, .scadenze ~ .pannello { --scad-entrata: #6ee7a0; --scad-uscita: #ff8a80; } }
+
+.scad-testata { display: flex; justify-content: flex-end; align-items: center; gap: 1rem; margin-bottom: .6rem; }
+.scad-blocco { margin-bottom: 1.1rem; }
+.scad-blocco > .pulsante { margin-top: .5rem; }
+
+.scad-importo { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.scad-importo.uscita { color: var(--scad-uscita); }
+.scad-importo.entrata { color: var(--scad-entrata); }
+
+/* Da segnare */
+.scad-da-segnare { margin-bottom: .6rem; border-left: 4px solid var(--avviso-testo); }
+.scad-da-segnare .tenue { margin: .1rem 0 .5rem; font-size: .9rem; }
+.scad-titolo { display: flex; justify-content: space-between; align-items: baseline; gap: .8rem; width: 100%;
+  background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.scad-da-segnare input { width: 9rem; margin-bottom: .5rem; }
+.scad-da-segnare .riga-pulsanti { display: grid; grid-template-columns: auto auto auto; gap: .4rem; }
+.scad-da-segnare .riga-pulsanti .pulsante { padding: 0 .5rem; white-space: nowrap; font-size: .95rem; }
+
+/* In arrivo e chiuse */
+.scad-elenco { border: 1px solid var(--bordo); border-radius: 12px; overflow: hidden; background: var(--carta); }
+.scad-riga { display: flex; align-items: center; gap: .7rem; width: 100%; min-height: 52px; padding: .5rem .8rem;
+  background: none; border: 0; border-top: 1px solid var(--bordo); font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.scad-riga:first-child { border-top: 0; }
+.scad-quando { flex: 0 0 6.2rem; font-size: .9rem; font-weight: 600; }
+.scad-quando small, .scad-nome small { display: block; font-weight: 400; color: var(--tenue); font-size: .82rem; }
+.scad-nome { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.scad-riga.vicina .scad-quando { color: var(--avviso-testo); }
+.scad-riga.vicina { background: var(--avviso-sfondo); }
+.scad-riga.annullata-o-chiusa { color: var(--tenue); }
+
+/* Abbonamenti */
+.scad-totale { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.scad-riga-abb { display: flex; justify-content: space-between; gap: .8rem; width: 100%; padding: .5rem 0;
+  background: none; border: 0; border-top: 1px solid var(--bordo); font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.scad-cifre { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.scad-cifre small { display: block; color: var(--tenue); font-size: .82rem; }
+
+/* Rate */
+.scad-rata { display: block; width: 100%; padding: .6rem 0; background: none; border: 0; border-top: 1px solid var(--bordo);
+  font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.scad-rata:first-of-type { border-top: 0; }
+.scad-rata-testa { display: flex; justify-content: space-between; gap: .8rem; }
+.scad-rata small { display: block; color: var(--tenue); font-size: .85rem; }
+.scad-barra { display: block; height: 8px; margin: .35rem 0; border-radius: 4px; background: var(--bordo); overflow: hidden; }
+.scad-barra span { display: block; height: 100%; background: var(--primario); }
+
+/* Modulo */
+.scad-generi { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; margin-bottom: .6rem; }
+.form-mov input.scad-numero { width: 4.2rem; flex: 0 0 auto; text-align: center; }
+.scad-extra { margin-top: .6rem; }
+.scad-rate-campi { display: flex; flex-wrap: wrap; gap: .6rem 1.2rem; margin: .6rem 0; }
+.scad-rate-campi label { display: flex; align-items: center; gap: .4rem; }
+.scad-saltata { display: flex; justify-content: space-between; gap: .8rem; }

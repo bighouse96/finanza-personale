@@ -1,0 +1,43 @@
+/* Sezione Risparmi (F4). Solo classi ris-*, più quelle comuni di stile.css. */
+.ris-riga { display: flex; justify-content: space-between; align-items: baseline; gap: .8rem; }
+.ris-riga small { display: block; font-size: .8rem; }
+.ris-riga strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ris-riga strong.positivo { color: var(--entrata); }
+[data-sezione="risparmi"] p.piccolo { font-size: .85rem; }
+
+.ris-patrimonio summary {
+  display: flex; justify-content: space-between; align-items: center; gap: .8rem;
+  list-style: none; cursor: pointer; min-height: 44px;
+}
+.ris-patrimonio summary::-webkit-details-marker { display: none; }
+.ris-patrimonio summary > span::after { content: ' ▸'; color: var(--tenue); }
+.ris-patrimonio[open] summary > span::after { content: ' ▾'; }
+.ris-patrimonio .ris-gruppo { margin-top: .8rem; padding-top: .5rem; border-top: 1px solid var(--bordo); font-weight: 600; }
+.ris-patrimonio .ris-sotto { padding: .2rem 0 .2rem .8rem; }
+.ris-patrimonio > p.piccolo { margin: .8rem 0 0; }
+
+.ris-titolo { display: flex; align-items: center; gap: .8rem; margin: 1.4rem 0 .6rem; }
+.ris-titolo h2 { margin: 0; flex: 1; }
+.ris-vuoto { padding: 1.5rem 1rem; }
+
+.ris-obiettivo {
+  display: block; width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.ris-obiettivo p { margin: .2rem 0 0; }
+.ris-obiettivo.annullato { opacity: .6; }
+.ris-obiettivo.annullato strong { text-decoration: line-through; }
+.ris-barra {
+  height: 12px; border-radius: 6px; background: var(--bordo); overflow: hidden; margin: .45rem 0 .3rem;
+}
+.ris-barra > div { height: 100%; background: var(--primario); border-radius: 6px; }
+.ris-barra.piena > div { background: var(--entrata); }
+.ris-cifre { font-variant-numeric: tabular-nums; font-weight: 600; }
+.ris-ritmo { font-weight: 600; }
+.ris-ritmo.avviso { font-weight: 400; margin-top: .4rem; }
+.ris-obiettivo .avviso { margin-top: .4rem; }
+
+.ris-fondo h3 { margin: 0 0 .4rem; }
+.ris-fondo .ris-riga { padding: .25rem 0; }
+.ris-fondo .avviso { margin: .5rem 0; }
+.ris-fondo .riga-pulsanti { margin-top: .8rem; }
+.ris-storico .voce-testo { font-variant-numeric: tabular-nums; }

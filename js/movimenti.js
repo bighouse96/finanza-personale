@@ -1,6 +1,9 @@
 // Sezione Movimenti (F1): primo avvio, saldi e disponibile, inserimento veloce, giroconti,
 // elenco per giorno, ricerca, dettaglio con storia, annulla e ripristina.
 // Contratto delle sezioni: sessioni/dati.md («Sezioni»). Calcoli in js/calcoli.js, dati in js/dati.js.
+// Casella «Detraibile 730» (F6): regole in js/calcoli-detrazioni.js, dati in sessioni/dati-detrazioni.md.
+import './calcoli-detrazioni.js';
+const CD = window.CalcoliDetrazioni;
 
 const CHIAVE_BOZZA = 'fp-bozza-movimento';
 const MAX_RIGHE = 300;
@@ -264,7 +267,7 @@ function apriForm(preset) {
   let ripresa = false;
   if (voce) {
     f = { tipo: voce.tipo, importo: D.scriviImporto(voce.importo), categoria: voce.categoria || null, conto: voce.conto,
-      contoA: voce.contoA || null, tramite: voce.tramite || null, data: voce.data, nota: voce.nota || '' };
+      contoA: voce.contoA || null, tramite: voce.tramite || null, data: voce.data, nota: voce.nota || '', detraibile: voce.detraibile || null };
   } else if (preset.tipo) {
     f = { tipo: preset.tipo, importo: '', categoria: null, conto: preset.conto, contoA: preset.contoA, contoScelto: true, tramite: null, data: C.dataLocale(), nota: preset.nota || '' };
   } else {
@@ -275,6 +278,7 @@ function apriForm(preset) {
   if (!f.conto || !conto(f.conto)) f.conto = C.contoProposto(s.movimenti, s.conti, f.tipo);
   let confermaInsolito = false;
   let nuovaCategoria = false;
+  const detraibileAdatto = () => f.tipo === 'uscita' && CD.categoriaAdatta(categoria(f.categoria));
 
   const salvaBozza = () => { if (!voce) localStorage.setItem(CHIAVE_BOZZA, JSON.stringify(f)); };
 
@@ -292,6 +296,7 @@ function apriForm(preset) {
   const parteCategorie = el('div');
   const parteConti = el('div');
   const parteData = el('div', { class: 'riga-chip' });
+  const parteDetraibile = el('div', { class: 'parte-detraibile' });
   const messaggio = el('p', { class: 'errore', hidden: true });
   const tasto = el('button', { type: 'submit', class: 'pulsante primario grande largo' });
 
@@ -347,7 +352,25 @@ function apriForm(preset) {
       chip('Oggi', f.data === oggi, () => { f.data = oggi; salvaBozza(); disegnaParti(); }),
       chip('Ieri', f.data === ieri, () => { f.data = ieri; salvaBozza(); disegnaParti(); }),
       dataScelta);
+    disegnaDetraibile();
     aggiornaTasto();
+  }
+
+  // Casella «Detraibile 730» (F6): solo per le uscite di categorie sanitarie; mai scelta in anticipo.
+  function disegnaDetraibile() {
+    if (!detraibileAdatto()) { parteDetraibile.replaceChildren(); return; }
+    const scegli = (id) => () => { f.detraibile = id; salvaBozza(); disegnaDetraibile(); };
+    const tipo = CD.tipo(f.detraibile);
+    const parti = [
+      el('h3', { class: 'etichetta' }, 'Detraibile 730'),
+      el('div', { class: 'riga-chip' },
+        chip('No', !tipo, scegli(null)),
+        CD.TIPI.map((t) => chip(t.breve, f.detraibile === t.id, scegli(t.id), { title: t.nome }))),
+    ];
+    if (CD.contantiDaAvvisare(f.detraibile, conto(f.conto))) {
+      parti.push(el('p', { class: 'avviso' }, tipo.breve + ' in contanti: per il 730 serve un pagamento tracciabile (bonifico, carta, assegno).'));
+    }
+    parteDetraibile.replaceChildren(...parti);
   }
 
   function formNuovaCategoria() {
@@ -419,6 +442,9 @@ function apriForm(preset) {
       nota: f.nota.trim() || null,
       tramite: f.tipo !== 'giroconto' && (conto(f.conto) || {}).tipo === 'prepagata' ? f.tramite : null,
     };
+    // F6: `detraibile` si scrive solo se c'è, o se c'era (così i movimenti vecchi non cambiano storia).
+    const detraibile = detraibileAdatto() && CD.tipo(f.detraibile) ? f.detraibile : null;
+    if (detraibile || (voce && voce.detraibile != null)) campi.detraibile = detraibile;
     tasto.disabled = true;
     try {
       let v;
@@ -451,6 +477,7 @@ function apriForm(preset) {
       importo, erroreImporto,
       parteCategorie,
       parteConti,
+      parteDetraibile,
       el('h3', { class: 'etichetta' }, 'Data'), parteData,
       nota,
       el('div', { class: 'barra-salva' }, messaggio, tasto)));
@@ -471,7 +498,9 @@ function apriDettaglio(id) {
     m.tipo === 'giroconto' ? ['A', nomeConto(m.contoA)] : ['Categoria', f.titolo],
     m.tramite ? ['Tramite', C.valoreLeggibile('tramite', m.tramite)] : null,
     m.nota ? ['Nota', m.nota] : null,
+    CD.tipo(m.detraibile) ? ['Detraibile 730', CD.tipo(m.detraibile).nome] : null,
   ].filter(Boolean);
+  const contantiDetraibile = m.tipo === 'uscita' && CD.contantiDaAvvisare(m.detraibile, c);
   const primaDelSaldo = c && m.data < c.dataSaldoIniziale;
   const storia = C.descriviStoria(m, nomi());
   const NOMI_STORIA = { creato: 'creato', modifica: 'modificato', annulla: 'annullato', ripristina: 'ripristinato', 'ripristino-copia': 'dalla copia' };
@@ -482,6 +511,7 @@ function apriDettaglio(id) {
       el('p', {}, el('strong', {}, f.titolo)),
       m.annullato ? el('p', { class: 'avviso' }, 'Annullato: non conta nei saldi.') : null,
       primaDelSaldo ? el('p', { class: 'avviso' }, 'Data prima del saldo iniziale del conto: non cambia il saldo.') : null,
+      contantiDetraibile ? el('p', { class: 'avviso' }, 'Pagata in contanti: per il 730 serve un pagamento tracciabile.') : null,
       el('dl', { class: 'campi' }, righe.map(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]))),
     el('div', { class: 'riga-pulsanti' },
       m.annullato
