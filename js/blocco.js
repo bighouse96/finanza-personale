@@ -27,12 +27,20 @@ function salva(cambi) {
 
 const casuale = (n) => crypto.getRandomValues(new Uint8Array(n));
 
+/**
+ * Controllo indicativo: su iPhone dalla Home può dire «no» anche quando Face ID funziona,
+ * quindi non decide da solo. Torna true, oppure il motivo del «no» (da mostrare all'utente).
+ */
 async function disponibile() {
+  if (!window.isSecureContext) return 'pagina non sicura (serve https)';
+  if (!window.PublicKeyCredential) return 'PublicKeyCredential assente';
   try {
-    return !!(window.PublicKeyCredential && window.isSecureContext &&
-      await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable());
-  } catch (e) { return false; }
+    return (await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()) ? true : 'il controllo del browser risponde «no»';
+  } catch (e) { return 'controllo non riuscito: ' + descriviErrore(e); }
 }
+
+/** Nome e messaggio di un errore, senza dati: da riportare se qualcosa non va. */
+const descriviErrore = (e) => (e && (e.name || 'Errore') + (e.message ? ': ' + e.message : '')) || String(e);
 
 // ---------- WebAuthn ----------
 
@@ -151,7 +159,7 @@ function sblocca(automatico) {
     } catch (e) {
       console.warn('Sblocco:', e.name, e.message);
       if (s.stato !== 'bloccato') return false;
-      imposta('bloccato', automatico ? '' : 'Sblocco annullato. Riprova. Se il problema resta, esci e rientra con Google.');
+      imposta('bloccato', automatico ? '' : `Sblocco annullato (${descriviErrore(e)}). Riprova. Se il problema resta, esci e rientra con Google.`);
     } finally {
       sbloccoInCorso = null;
     }
@@ -221,7 +229,8 @@ async function attiva() {
     s.ctx.avvisa('Blocco acceso: all\'apertura servirà Face ID o il codice.');
   } catch (e) {
     console.warn('Attivazione del blocco:', e.name, e.message);
-    r.messaggio = e.name === 'NotAllowedError' ? 'Attivazione annullata.' : 'Attivazione non riuscita: ' + (e.message || e.name);
+    r.messaggio = (e.name === 'NotAllowedError' ? 'Attivazione annullata o non permessa' : 'Attivazione non riuscita') +
+      ` (${descriviErrore(e)}).`;
   }
   r.lavoro = false;
   disegnaRiquadro();
@@ -232,12 +241,16 @@ async function disattiva() {
   r.messaggio = '';
   disegnaRiquadro();
   let ok = false;
-  try { ok = await verifica(); } catch (e) { console.warn('Disattivazione del blocco:', e.name, e.message); }
+  let motivo = '';
+  try { ok = await verifica(); } catch (e) {
+    console.warn('Disattivazione del blocco:', e.name, e.message);
+    motivo = ` (${descriviErrore(e)})`;
+  }
   if (ok) {
     salva({ attivo: false });
     s.ctx.avvisa('Blocco spento su questo dispositivo.');
   } else {
-    r.messaggio = 'Per spegnere il blocco serve lo sblocco. Riprova.';
+    r.messaggio = `Per spegnere il blocco serve lo sblocco${motivo}. Riprova.`;
   }
   r.lavoro = false;
   disegnaRiquadro();
@@ -262,9 +275,10 @@ function disegnaRiquadro() {
       el('button', { type: 'button', class: 'pulsante', disabled: r.lavoro, onclick: disattiva }, 'Disattiva'));
   } else {
     tasti = el('div', { class: 'riga-pulsanti' },
-      el('button', { type: 'button', class: 'pulsante primario', disabled: r.lavoro || !r.supportato, onclick: attiva },
+      el('button', { type: 'button', class: 'pulsante primario', disabled: r.lavoro, onclick: attiva },
         'Attiva con Face ID o codice'));
   }
+  const dubbio = typeof r.supportato === 'string';
   s.ctx.elemento.replaceChildren(el('div', { class: 'scheda blocco-riquadro' },
     el('h2', {}, 'Blocco'),
     el('p', { class: 'blocco-stato' },
@@ -273,8 +287,8 @@ function disegnaRiquadro() {
     el('div', { class: 'blocco-campo' },
       el('span', {}, 'Blocca dopo, in secondo piano'), scelta),
     tasti,
-    r.supportato === false && !i.attivo
-      ? el('p', { class: 'errore' }, 'Questo dispositivo o browser non offre Face ID, impronta o codice per i siti.')
+    dubbio && !i.attivo
+      ? el('p', { class: 'avviso' }, `Il browser dice che Face ID, impronta o codice potrebbero non essere disponibili (${r.supportato}). Puoi provare lo stesso: se non va, qui comparirà il motivo.`)
       : null,
     r.messaggio ? el('p', { class: 'errore' }, r.messaggio) : null,
     el('p', { class: 'tenue' }, 'È un blocco dello schermo: copre l\'app, ma i dati non sono cifrati. Vale solo su questo dispositivo. Se lo sblocco non va, dallo schermo di blocco si esce e si rientra con Google.')));

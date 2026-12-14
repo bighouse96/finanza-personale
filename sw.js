@@ -1,5 +1,5 @@
 // Service worker: prima la cache. Aumentare VERSIONE a ogni modifica (anche VERSIONE_APP in js/app.js).
-const VERSIONE = 'finanza-0.7.0';
+const VERSIONE = 'finanza-0.7.1';
 const CACHE_SDK = 'finanza-sdk-10.14.1';
 const FILE = [
   './',
