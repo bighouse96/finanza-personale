@@ -189,7 +189,9 @@ function aggiornaSaldi() {
     type: 'button', class: 'pulsante piccolo',
     disabled: !(conto(g.da) && conto(g.a) && !conto(g.da).annullato && !conto(g.a).annullato),
     onclick: () => apriForm({ tipo: 'giroconto', conto: g.da, contoA: g.a, nota: g.nota, titolo: g.titolo }),
-  }, g.nome)));
+  }, g.nome)),
+  // F7b: l'importazione della lista della Banca sta in Altro
+  el('button', { type: 'button', class: 'pulsante piccolo', onclick: () => ctx.vaiA('altro') }, 'Importa'));
 }
 
 function aggiornaElenco() {

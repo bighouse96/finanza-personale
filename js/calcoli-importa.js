@@ -1,5 +1,6 @@
 /*
- * Calcoli dell'import dell'estratto conto PDF della Banca (F7). Dati in sessioni/dati-importa.md.
+ * Calcoli dell'import dal PDF della Banca: lista «Movimenti» di RelaxBanking (F7b) ed estratto conto (F7).
+ * Dati in sessioni/dati-importa.md.
  * Puro JavaScript, senza DOM né Firebase: nel browser window.CalcoliImporta, in Node require.
  * Riceve il testo già estratto da pdf.js, pagina per pagina, come pezzi con posizione:
  *   pagine = [[{ t: 'testo', x, y, w }]]   (x, y in punti PDF, y cresce verso l'alto)
@@ -177,14 +178,24 @@
       esito.righe.push(ultima);
     }
 
-    esito.righe.forEach(function (x) {
+    esito.formato = 'estratto';
+    rifinisci(esito.righe);
+    if (esito.saldoIniziale == null) esito.problemi.push('Non trovo il SALDO INIZIALE: è l\'estratto conto della Banca?');
+    if (esito.saldoFinale == null) esito.problemi.push('Non trovo il SALDO FINALE.');
+    return controlla(esito);
+  }
+
+  /** Descrizione pulita, data dell'operazione ed esercente di ogni riga. */
+  function rifinisci(righe) {
+    righe.forEach(function (x) {
       x.descrizione = pulisci(x.descrizione);
       x.dataOperazione = dataOperazione(x.descrizione);
       x.esercente = esercente(x.descrizione);
     });
+  }
 
-    if (esito.saldoIniziale == null) esito.problemi.push('Non trovo il SALDO INIZIALE: è l\'estratto conto della Banca?');
-    if (esito.saldoFinale == null) esito.problemi.push('Non trovo il SALDO FINALE.');
+  /** Controllo dei saldi: iniziale + entrate − uscite = finale, al centesimo e senza problemi di lettura. */
+  function controlla(esito) {
     if (esito.saldoIniziale != null && esito.saldoFinale != null) {
       var atteso = esito.saldoIniziale;
       esito.righe.forEach(function (x) { atteso += x.segno === 'avere' ? x.importo : -x.importo; });
@@ -193,6 +204,152 @@
       esito.controllo = { ok: false, atteso: null, letto: esito.saldoFinale, differenza: null };
     }
     return esito;
+  }
+
+  // ---------- Lettura della lista «Movimenti» di RelaxBanking ----------
+
+  var PAROLE_LISTA = /^(DATA|CONTABILE|VALUTA|IMPORTO|DESCRIZIONE)$/i;
+  var RE_IMPORTO_SEGNO = /^([+\-−]?)((?:\d{1,3}(?:\.\d{3})+|\d+),\d{2})$/;
+  var RE_PIEDE = /Stampa\s+da\s+Relax\s*Banking|^Pagina\s+\d+\s+di\s+\d+$/i;
+  var ALTEZZA_INTESTAZIONE = 20; // l'intestazione della lista può andare a capo su due righe
+
+  /** "-1.967,00" → -196700, "64,00" → 6400; null se non è un importo con il segno. */
+  function leggiImportoSegno(t) {
+    var m = RE_IMPORTO_SEGNO.exec(String(t).trim().replace(/\s*€$|^€\s*/, ''));
+    if (!m) return null;
+    var p = m[2].replace(/\./g, '').split(',');
+    var c = parseInt(p[0], 10) * 100 + parseInt(p[1], 10);
+    return m[1] && m[1] !== '+' ? -c : c;
+  }
+
+  /**
+   * Intestazione della lista a partire dalla riga i: { descrizione, fine } (fine = ultima riga
+   * dell'intestazione) o null. Serve Data contabile, Data valuta, Importo, Descrizione, anche su due righe;
+   * le righe devono contenere solo queste parole (il riquadro «Dati del conto» non c'entra).
+   */
+  function intestazioneLista(righe, i) {
+    var parole = {}, descr = null, fine = -1;
+    for (var j = i; j < righe.length; j++) {
+      var r = righe[j];
+      if (r.pagina !== righe[i].pagina || righe[i].y - r.y > ALTEZZA_INTESTAZIONE) break;
+      if (!r.celle.every(function (c) { return PAROLE_LISTA.test(c.t); })) break;
+      r.celle.forEach(function (c) {
+        var p = c.t.toUpperCase();
+        parole[p] = (parole[p] || 0) + 1;
+        if (p === 'DESCRIZIONE') descr = c;
+      });
+      fine = j;
+    }
+    if (fine < 0 || !descr || !parole.CONTABILE || !parole.VALUTA || !parole.IMPORTO || (parole.DATA || 0) < 2) return null;
+    return { descrizione: descr.x, fine: fine };
+  }
+
+  /**
+   * Legge la lista «Movimenti»: stesso risultato di leggiEstratto (righe dalla più vecchia alla più recente).
+   * Nella lista l'importo ha il segno (meno = uscita), la prima riga è il saldo finale e l'ultima l'iniziale.
+   */
+  function leggiLista(pagine) {
+    var righe = righeDaPagine(pagine);
+    var esito = { formato: 'lista', righe: [], saldoIniziale: null, saldoFinale: null, dataIniziale: null, dataFinale: null, controllo: null, problemi: [] };
+    var colonne = null, paginaColonne = 0, ultima = null, yUltima = null, finito = false;
+
+    for (var i = 0; i < righe.length && !finito; i++) {
+      var r = righe[i];
+      var cols = intestazioneLista(righe, i);
+      if (cols) { colonne = cols; paginaColonne = r.pagina; yUltima = righe[cols.fine].y; i = cols.fine; continue; }
+      if (!colonne || r.pagina !== paginaColonne) continue;
+      var tutto = spazi(r.celle.map(function (c) { return c.t; }).join(' '));
+      // Piè di pagina («Stampa da Relax Banking per il contratto: …», «Pagina N di M»): mai letto, mai salvato.
+      if (RE_PIEDE.test(tutto)) { colonne = null; continue; }
+
+      var sinistra = [], descr = [];
+      r.celle.forEach(function (c) { (c.x >= colonne.descrizione - MARGINE_DESCR ? descr : sinistra).push(c); });
+      var date = [], importi = [], altro = [];
+      for (var k = 0; k < sinistra.length; k++) {
+        var t = sinistra[k].t;
+        // il segno può arrivare staccato dalla cifra («- 64,00»)
+        if (/^[+\-−]$/.test(t) && k + 1 < sinistra.length && leggiImportoSegno(sinistra[k + 1].t) != null) {
+          t = t + sinistra[k + 1].t; k++;
+        }
+        var d = leggiData(t), imp = leggiImportoSegno(t);
+        if (d) date.push(d);
+        else if (imp != null) importi.push(imp);
+        else if (t !== '€') altro.push(t);
+      }
+      var testo = spazi(descr.map(function (c) { return c.t; }).join(' '));
+      // «Saldo finale al gg/mm/aaaa»: all'inizio del testo della riga (dalla colonna data o descrizione), senza valuta.
+      var saldo = date.length <= 1 ? /^SALDO\s+(INIZIALE|FINALE)(?:\s+AL\s+(\d{2}\/\d{2}\/\d{4}))?/i.exec(spazi(altro.join(' ') + ' ' + testo)) : null;
+
+      if (!saldo && date.length === 0 && importi.length === 0) {
+        if (ultima && !altro.length && testo && yUltima - r.y <= SALTO_MAX) {
+          ultima.descrizione = spazi(ultima.descrizione + ' ' + testo);
+          yUltima = r.y;
+        } else if (ultima) {
+          colonne = null;
+        }
+        continue;
+      }
+      yUltima = r.y;
+
+      if (importi.length !== 1) {
+        esito.problemi.push('Pagina ' + r.pagina + ': riga non capita («' + tutto.slice(0, 80) + '»).');
+        ultima = null;
+        continue;
+      }
+      if (saldo) {
+        var quando = saldo[2] ? leggiData(saldo[2]) : (date[0] || null);
+        if (saldo[1].toUpperCase() === 'FINALE') {
+          esito.saldoFinale = importi[0]; esito.dataFinale = quando;
+        } else {
+          esito.saldoIniziale = importi[0]; esito.dataIniziale = quando; finito = true;
+        }
+        ultima = null;
+        continue;
+      }
+      if (esito.saldoFinale == null) {
+        esito.problemi.push('Pagina ' + r.pagina + ': un movimento prima del saldo finale.');
+        ultima = null;
+        continue;
+      }
+      if (!date.length || importi[0] === 0) {
+        esito.problemi.push('Pagina ' + r.pagina + ': ' + (date.length ? 'importo zero.' : 'importo senza data.'));
+        ultima = null;
+        continue;
+      }
+      ultima = { dataContabile: date[0], valuta: date[1] || date[0], segno: importi[0] < 0 ? 'dare' : 'avere', importo: Math.abs(importi[0]), descrizione: testo };
+      esito.righe.push(ultima);
+    }
+
+    esito.righe.reverse(); // la lista va dal più recente al più vecchio
+    esito.righe.forEach(function (x, n) { x.n = n + 1; });
+    rifinisci(esito.righe);
+    if (esito.saldoFinale == null) esito.problemi.push('Non trovo il «Saldo finale»: è la lista Movimenti di RelaxBanking?');
+    if (esito.saldoIniziale == null) esito.problemi.push('Non trovo il «Saldo iniziale» in fondo alla lista.');
+    return controlla(esito);
+  }
+
+  // ---------- Riconoscimento del formato ----------
+
+  /** 'estratto', 'lista' o null, dalle intestazioni delle colonne. */
+  function riconosci(pagine) {
+    var righe = righeDaPagine(pagine);
+    for (var i = 0; i < righe.length; i++) {
+      if (intestazione(righe[i])) return 'estratto';
+      if (intestazioneLista(righe, i)) return 'lista';
+    }
+    return null;
+  }
+
+  /** Legge il PDF nel formato che riconosce; se non lo riconosce, nessuna riga e un messaggio chiaro. */
+  function leggi(pagine) {
+    var formato = riconosci(pagine);
+    if (formato === 'lista') return leggiLista(pagine);
+    if (formato === 'estratto') return leggiEstratto(pagine);
+    return {
+      formato: null, righe: [], saldoIniziale: null, saldoFinale: null, dataIniziale: null, dataFinale: null,
+      controllo: { ok: false, atteso: null, letto: null, differenza: null },
+      problemi: ['Non riconosco questo PDF: serve la lista «Movimenti» scaricata da RelaxBanking. Non importo niente.']
+    };
   }
 
   // ---------- Descrizioni ----------
@@ -389,7 +546,7 @@
       campi.contoA = s.contoA;
     } else {
       var atteso = riga.segno === 'dare' ? 'uscita' : 'entrata';
-      if (s.tipo !== atteso) throw new Error('Riga del ' + riga.dataContabile + ': tipo non coerente con la colonna dell\'estratto.');
+      if (s.tipo !== atteso) throw new Error('Riga del ' + riga.dataContabile + ': tipo non coerente con l\'importo letto dal PDF.');
       if (!s.categoria) throw new Error('Riga del ' + riga.dataContabile + ' (' + (riga.esercente || '') + '): scegli la categoria.');
       campi.categoria = s.categoria;
     }
@@ -412,6 +569,10 @@
     leggiImporto: leggiImporto,
     righeDaPagine: righeDaPagine,
     leggiEstratto: leggiEstratto,
+    leggiLista: leggiLista,
+    leggiImportoSegno: leggiImportoSegno,
+    riconosci: riconosci,
+    leggi: leggi,
     pulisci: pulisci,
     dataOperazione: dataOperazione,
     esercente: esercente,

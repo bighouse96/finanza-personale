@@ -1,4 +1,4 @@
-// Import dell'estratto conto PDF della Banca (F7), un riquadro dentro Altro.
+// Import dei movimenti della Banca dal PDF (lista «Movimenti» di RelaxBanking, F7b; estratto F7), un riquadro dentro Altro.
 // Il PDF si legge solo su questo dispositivo con pdf.js (app/lib/pdfjs, nessun servizio esterno).
 // Contratto: sessioni/dati.md («Sezioni»). Dati e regole: sessioni/dati-importa.md.
 import './calcoli-importa.js';
@@ -55,7 +55,7 @@ async function ricarica() {
     Object.assign(s, { conti, categorie, regole });
     disegna();
   } catch (e) {
-    s.riquadro.replaceChildren(el('div', { class: 'scheda importa' }, el('h2', {}, 'Importa estratto conto'),
+    s.riquadro.replaceChildren(el('div', { class: 'scheda importa' }, el('h2', {}, 'Importa movimenti della Banca'),
       el('p', { class: 'errore' }, 'Non riesco a leggere i dati: ' + e.message)));
   }
 }
@@ -70,8 +70,8 @@ function disegna() {
   } });
   const n = regoleVive().length;
   s.riquadro.replaceChildren(el('div', { class: 'scheda importa' },
-    el('h2', {}, 'Importa estratto conto'),
-    el('p', { class: 'tenue piccolo' }, 'Il PDF dell\'estratto conto della Banca. Si legge solo su questo telefono: non va da nessuna parte. Niente entra senza la tua conferma.'),
+    el('h2', {}, 'Importa movimenti della Banca'),
+    el('p', { class: 'tenue piccolo' }, 'Il PDF della lista «Movimenti» di RelaxBanking: apri Movimenti, scegli il periodo e scarica il PDF. Fallo quando vuoi, per esempio ogni settimana o ogni mese: se i periodi si sovrappongono, niente entra due volte. Il PDF si legge solo su questo telefono e niente entra senza la tua conferma.'),
     el('div', { class: 'riga-pulsanti' },
       el('button', { type: 'button', class: 'pulsante primario', disabled: s.lavoro, onclick: () => file.click() }, s.lavoro ? 'Leggo il PDF…' : 'Scegli il PDF'),
       el('button', { type: 'button', class: 'pulsante', onclick: apriRegole }, 'Regole di categoria (' + n + ')')),
@@ -115,7 +115,7 @@ async function leggiPdf(file) {
   disegna();
   try {
     const pagine = await pagineDelPdf(await file.arrayBuffer());
-    const estratto = CI.leggiEstratto(pagine);
+    const estratto = CI.leggi(pagine); // lista «Movimenti» o estratto, riconosciuto dalle colonne
     CI.impronte(estratto.righe);
     const movimenti = await ctx.archivio.elenco('movimenti', { ancheAnnullati: true });
     const banca = s.conti.find((c) => c.id === CONTO);
@@ -180,7 +180,7 @@ function apriControllo(estratto, nomeFile) {
     ? el('div', { class: 'imp-saldi ' + (c.ok ? 'ok' : 'ko') },
       el('strong', {}, c.ok ? '✔ I saldi tornano' : '✖ I saldi non tornano: lettura non sicura, non importo niente'),
       el('div', { class: 'piccolo' }, euro(estratto.saldoIniziale) + ' + ' + euro(totaleSegno(righe, 'avere')) + ' − ' + euro(totaleSegno(righe, 'dare')) +
-        ' = ' + euro(c.atteso) + (c.ok ? '' : ' · l\'estratto dice ' + euro(c.letto) + ' (differenza ' + euro(c.differenza) + ')')))
+        ' = ' + euro(c.atteso) + (c.ok ? '' : ' · il PDF dice ' + euro(c.letto) + ' (differenza ' + euro(c.differenza) + ')')))
     : el('div', { class: 'imp-saldi ko' }, el('strong', {}, '✖ Non riesco a leggere i saldi: non importo niente'));
 
   const parti = [
@@ -201,7 +201,7 @@ function apriControllo(estratto, nomeFile) {
     aggiornaBarra(barra, estratto, ridisegna);
   };
   ridisegna();
-  apriPannello('Controllo estratto', ...parti, barra);
+  apriPannello('Controllo movimenti', ...parti, barra);
 }
 
 function totaleSegno(righe, segno) {
@@ -391,7 +391,7 @@ function apriRegole() {
       vive.length ? el('ul', { class: 'elenco imp-elenco-regole' }, vive.map((r) => el('li', {},
         el('span', { class: 'voce-testo' }, r.testo, el('small', {}, '→ ' + (nomeCategoria(r.categoria) || 'categoria annullata'))),
         el('button', { type: 'button', class: 'pulsante piccolo', onclick: () => cambia(r, true) }, 'Annulla'))))
-        : el('p', { class: 'tenue' }, 'Nessuna regola tua per ora. Si creano anche cambiando una categoria nel controllo dell\'estratto.'),
+        : el('p', { class: 'tenue' }, 'Nessuna regola tua per ora. Si creano anche cambiando una categoria nel controllo dei movimenti.'),
       el('div', { class: 'imp-nuova-regola' }, el('h3', { class: 'etichetta' }, 'Nuova regola'), testo, scelta, errore,
         el('button', { type: 'button', class: 'pulsante primario', onclick: aggiungi }, 'Aggiungi regola')),
       annullate.length ? el('details', {}, el('summary', { class: 'tenue' }, 'Annullate (' + annullate.length + ')'),

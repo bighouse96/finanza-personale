@@ -2,7 +2,7 @@
 // I dati passano tutti da window.Dati (js/dati.js).
 import { firebaseConfig } from './firebase-config.js';
 
-const VERSIONE_APP = '0.5.0'; // uguale a VERSIONE in sw.js
+const VERSIONE_APP = '0.5.1'; // uguale a VERSIONE in sw.js
 const SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const GIORNI_PROMEMORIA_COPIA = 7;
 const D = window.Dati;
