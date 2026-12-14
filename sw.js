@@ -1,5 +1,5 @@
 // Service worker: prima la cache. Aumentare VERSIONE a ogni modifica (anche VERSIONE_APP in js/app.js).
-const VERSIONE = 'finanza-0.4.1';
+const VERSIONE = 'finanza-0.5.0';
 const CACHE_SDK = 'finanza-sdk-10.14.1';
 const FILE = [
   './',
@@ -25,6 +25,11 @@ const FILE = [
   'js/detrazioni.js',
   'js/calcoli-detrazioni.js',
   'css/detrazioni.css',
+  'css/importa.css',
+  'js/importa.js',
+  'js/calcoli-importa.js',
+  'lib/pdfjs/pdf.min.js',
+  'lib/pdfjs/pdf.worker.min.js',
   'manifest.json',
   'icone/icona-192.png',
   'icone/icona-512.png',

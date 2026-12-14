@@ -1,0 +1,44 @@
+/* ---------- F7: import dell'estratto conto ---------- */
+.importa .riga-pulsanti { display: flex; flex-wrap: wrap; gap: .5rem; }
+.imp-file { display: none; }
+
+.imp-file-nome { margin: 0 0 .5rem; overflow-wrap: anywhere; }
+.imp-saldi { border-radius: 10px; padding: .6rem .8rem; margin: 0 0 .6rem; border: 2px solid; }
+.imp-saldi.ok { border-color: var(--entrata); color: var(--entrata); }
+.imp-saldi.ko { border-color: var(--errore); color: var(--errore); }
+.imp-saldi .piccolo { color: var(--testo); margin-top: .2rem; font-variant-numeric: tabular-nums; }
+.imp-problemi { margin: 0 0 .6rem; padding-left: 1.2rem; font-weight: 400; }
+.imp-conteggi { margin: 0 0 .4rem; font-weight: 600; }
+
+.imp-gruppo { margin: .8rem 0 0; }
+.imp-gruppo > .tenue { margin: 0 0 .3rem; }
+.imp-gia summary { cursor: pointer; }
+.imp-elenco { list-style: none; margin: 0; padding: 0; }
+.imp-riga {
+  display: grid; grid-template-columns: auto 1fr auto; gap: .2rem .6rem; align-items: start;
+  padding: .6rem 0; border-top: 1px solid var(--bordo);
+}
+.imp-riga.spenta .imp-testo, .imp-riga.spenta .imp-importo { opacity: .55; }
+.imp-riga.collegata .imp-importo { text-decoration: line-through; }
+.imp-sinistra { display: flex; align-items: center; gap: .4rem; min-height: 28px; }
+.imp-spunta { width: 22px; height: 22px; margin: 0; accent-color: var(--primario); }
+.imp-data { font-variant-numeric: tabular-nums; color: var(--tenue); font-size: .9rem; }
+.imp-testo { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.imp-testo small { display: block; font-weight: 400; color: var(--tenue); font-size: .78rem; }
+.imp-importo { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.imp-importo.uscita, .imp-totali .uscita { color: var(--uscita); }
+.imp-importo.entrata, .imp-totali .entrata { color: var(--entrata); }
+.imp-scelta, .imp-simile, .imp-ricorda { grid-column: 2 / -1; }
+.imp-scelta { display: flex; flex-direction: column; gap: .2rem; }
+.imp-categoria, .imp-nuova-regola select {
+  font: inherit; min-height: 40px; padding: 0 .5rem; border-radius: 10px;
+  border: 1px solid var(--bordo); background: var(--carta); color: var(--testo); max-width: 100%;
+}
+.imp-simile { display: flex; flex-direction: column; gap: .3rem; background: var(--avviso-sfondo); color: var(--avviso-testo); border-radius: 8px; padding: .4rem .5rem; }
+.imp-ricorda { display: flex; align-items: center; gap: .3rem; color: var(--primario); }
+.imp-ricorda input { width: 18px; height: 18px; accent-color: var(--primario); }
+
+.imp-barra .imp-totali { margin: 0 0 .4rem; text-align: center; font-variant-numeric: tabular-nums; }
+
+.imp-nuova-regola { display: flex; flex-direction: column; gap: .4rem; margin-top: 1rem; padding: .6rem; border: 1px dashed var(--bordo); border-radius: 10px; }
+.imp-elenco-regole li { display: flex; justify-content: space-between; align-items: center; gap: .6rem; }

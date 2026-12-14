@@ -1,0 +1,2 @@
+pdfjs-dist 6.5.438 (legacy/build), da registry.npmjs.org, licenza Apache-2.0
+File rinominati da .mjs a .js (stesso contenuto) perché i server li servano come JavaScript.
