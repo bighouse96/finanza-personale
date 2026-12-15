@@ -88,12 +88,9 @@ function disegna() {
     ctx.elemento.replaceChildren(radice);
     if (pannello) ctx.elemento.append(pannello);
   }
-  const sal = K.saldo(s.spese, s.pareggi);
   const annullate = s.spese.filter((v) => v.annullato).length + s.pareggi.filter((v) => v.annullato).length;
   radice.replaceChildren(...[
-    el('div', { class: 'scheda coppia-saldo' + (sal.importo ? '' : ' pari') },
-      el('p', { class: 'coppia-frase' }, fraseSaldo(sal)),
-      el('button', { type: 'button', class: 'pulsante largo' + (sal.importo ? ' primario' : ''), onclick: () => apriPareggio() }, sal.importo ? 'Pareggia…' : 'Segna un pareggio…')),
+    schedaTurno(),
     annullate
       ? el('label', { class: 'spunta' },
         el('input', { type: 'checkbox', checked: s.annullate, onchange: (ev) => { s.annullate = ev.target.checked; disegna(); } }),
@@ -103,6 +100,26 @@ function disegna() {
     el('p', { class: 'coppia-piede' }, el('button', { type: 'button', class: 'link', onclick: apriNomi }, 'Cambia i nomi')),
     el('button', { type: 'button', class: 'tasto-nuovo', 'aria-label': 'Nuova spesa comune', onclick: () => apriSpesa() }, '+'),
   ].filter(Boolean));
+}
+
+/** In alto: a chi tocca pagare la prossima volta, il debito vero e quanto ha pagato ciascuno. */
+function schedaTurno() {
+  const t = K.turno(s.spese, s.pareggi);
+  const riga = (testo, importo) => el('div', { class: 'coppia-riga' }, el('span', {}, testo), el('span', {}, euro(importo)));
+  return el('div', { class: 'scheda coppia-saldo' + (t.tocca ? '' : ' pari') },
+    t.tocca
+      ? [el('p', { class: 'coppia-turno' }, 'La prossima volta tocca a ', el('strong', { class: 'coppia-frase' }, nome(t.tocca))),
+        el('p', { class: 'coppia-debito' }, fraseSaldo(t.saldo))]
+      : [el('p', { class: 'coppia-frase' }, 'Siete pari'), el('p', { class: 'coppia-debito' }, 'La prossima volta è uguale chi paga.')],
+    t.pagatoA || t.pagatoB
+      ? el('div', { class: 'coppia-conti' },
+        riga(nome('a') + ' ha pagato', t.pagatoA),
+        riga(nome('b') + ' ha pagato', t.pagatoB),
+        riga('Differenza', t.differenza),
+        t.datoA ? riga('Pareggi: ' + nome('a') + ' → ' + nome('b'), t.datoA) : null,
+        t.datoB ? riga('Pareggi: ' + nome('b') + ' → ' + nome('a'), t.datoB) : null)
+      : null,
+    el('button', { type: 'button', class: 'link coppia-pareggia', onclick: () => apriPareggio() }, t.tocca ? 'Pareggia…' : 'Segna un pareggio…'));
 }
 
 // ---------- Primo avvio ----------
@@ -233,6 +250,15 @@ function parteMovimento(f, tipo, conCategorie, ridisegna) {
   return parti;
 }
 
+/** Categoria facoltativa di una spesa pagata da b: serve al Riepilogo, che conta la quota di a. */
+function parteCategoriaB(f, ridisegna) {
+  const cat = s.categorie.filter((k) => !k.annullato && k.tipo === 'uscita').sort(perOrdine);
+  if (!cat.length) return [];
+  return [el('h3', { class: 'etichetta' }, 'Categoria (facoltativa)'),
+    el('p', { class: 'tenue piccolo' }, 'La quota di ' + nome('a') + ' conta nel Riepilogo. Senza categoria va in «Altre spese».'),
+    el('div', { class: 'griglia-chip' }, cat.map((k) => chip(k.nome, f.categoria === k.id, () => { f.categoria = f.categoria === k.id ? null : k.id; ridisegna(); })))];
+}
+
 // ---------- Nuova spesa e modifica ----------
 
 function leggiBozza() {
@@ -246,7 +272,7 @@ function apriSpesa(voce) {
     const m = movimento(voce.movimento);
     f = { importo: D.scriviImporto(voce.importo), descrizione: voce.descrizione, data: voce.data, pagatoDa: voce.pagatoDa,
       divisione: K.divisione(voce), quota: D.scriviImporto(voce.quotaA),
-      segna: !!(m && !m.annullato), conto: m ? m.conto : null, categoria: m ? m.categoria : null };
+      segna: !!(m && !m.annullato), conto: m ? m.conto : null, categoria: voce.pagatoDa === 'b' ? voce.categoria || null : m ? m.categoria : null };
   } else {
     const b = leggiBozza();
     ripresa = !!(b && (b.importo || b.descrizione));
@@ -320,7 +346,8 @@ function apriSpesa(voce) {
     parteQuota.replaceChildren(...(f.divisione === 'altro'
       ? [el('label', { class: 'etichetta' }, 'Quota di ' + nome('a') + ' (quella di ' + nome('b') + ' è il resto)'), quota]
       : []));
-    parteMov.replaceChildren(...(f.pagatoDa === 'a' ? parteMovimento(f, 'uscita', true, () => { salvaBozza(); disegnaParti(); }) : []));
+    parteMov.replaceChildren(...(f.pagatoDa === 'a' ? parteMovimento(f, 'uscita', true, () => { salvaBozza(); disegnaParti(); })
+      : f.pagatoDa === 'b' ? parteCategoriaB(f, () => { salvaBozza(); disegnaParti(); }) : []));
     aggiornaAnteprima();
   }
 
@@ -335,6 +362,9 @@ function apriSpesa(voce) {
     if (vuoleMov && !f.conto) return manca('Scegli il conto.');
     if (vuoleMov && !f.categoria) return manca('Scegli la categoria del movimento.');
     const campi = { data: f.data, importo: r.importo, descrizione: f.descrizione.trim(), pagatoDa: f.pagatoDa, quotaA: r.quotaA, divisione: f.divisione };
+    // La categoria sta sulla spesa solo se paga b: se paga a, è quella del movimento collegato.
+    const cat = f.pagatoDa === 'b' ? f.categoria || null : null;
+    if (cat || (voce && voce.categoria != null)) campi.categoria = cat;
     const campiMov = { data: f.data, importo: r.importo, tipo: 'uscita', conto: f.conto, categoria: f.categoria, nota: 'Coppia: ' + campi.descrizione };
     tasto.disabled = true;
     const cambiati = new Set();
@@ -486,7 +516,7 @@ const NOMI_STORIA = { creato: 'creata', modifica: 'modificata', annulla: 'annull
 function schedaStoria(v) {
   return el('div', { class: 'scheda' },
     el('h3', { class: 'etichetta' }, 'Storia'),
-    el('ul', { class: 'storia' }, K.descriviStoria(v, nomi()).map((r) => el('li', {},
+    el('ul', { class: 'storia' }, K.descriviStoria(v, Object.assign({ categorie: Object.fromEntries(s.categorie.map((k) => [k.id, k.nome])) }, nomi())).map((r) => el('li', {},
       el('span', { class: 'tenue' }, quandoLeggibile(r.quando)), ' ', NOMI_STORIA[r.cosa] || r.cosa,
       r.cambi.length ? el('small', {}, r.cambi.join(' · ')) : null))));
 }
@@ -507,7 +537,9 @@ function apriDettaglioSpesa(id) {
     ['Divisione', K.testoDivisione(v, nomi())],
     ['Quote', nome('a') + ' ' + euro(v.quotaA) + ' · ' + nome('b') + ' ' + euro(v.importo - v.quotaA)],
     ['Debito', d.importo ? nome(d.da) + ' deve ' + euro(d.importo) + ' a ' + nome(d.a) : 'nessuno'],
-    rigaMovimentoCollegato(v.movimento),
+    v.pagatoDa === 'b'
+      ? ['Categoria', (categoria(v.categoria) || {}).nome || 'nessuna: conta in «Altre spese»']
+      : rigaMovimentoCollegato(v.movimento),
   ];
   apriPannello('Spesa comune',
     el('div', { class: 'scheda dettaglio' + (v.annullato ? ' annullato' : '') },

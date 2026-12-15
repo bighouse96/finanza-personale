@@ -42,3 +42,8 @@
 
 .imp-nuova-regola { display: flex; flex-direction: column; gap: .4rem; margin-top: 1rem; padding: .6rem; border: 1px dashed var(--bordo); border-radius: 10px; }
 .imp-elenco-regole li { display: flex; justify-content: space-between; align-items: center; gap: .6rem; }
+
+/* F10: versamento al fondo */
+.imp-fondo { grid-column: 2 / -1; display: flex; flex-direction: column; gap: .4rem; }
+.imp-parola { display: flex; flex-direction: column; gap: .2rem; }
+.imp-parola input { font: inherit; font-size: 1rem; min-height: 40px; padding: 0 .6rem; border-radius: 10px; border: 1px solid var(--bordo); background: var(--carta); color: var(--testo); width: 100%; box-sizing: border-box; }

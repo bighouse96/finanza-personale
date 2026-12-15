@@ -8,7 +8,6 @@ const R = window.CalcoliRisparmi;
 const S = window.CalcoliScadenze;
 const CHIAVE_BOZZA = 'fp-bozza-obiettivo';
 const MIE = ['obiettivi', 'fondi', 'versamenti-fondo', 'valori-fondo'];
-const ID_ALLIANZ = 'allianz';
 
 let ctx, D, C;
 const s = { conti: [], movimenti: [], ricorrenze: [], obiettivi: [], fondi: [], versamenti: [], valori: [], annullati: false };
@@ -301,10 +300,7 @@ function parteFondi() {
 
 async function iniziaAllianz() {
   try {
-    const gia = await ctx.archivio.leggi('fondi', ID_ALLIANZ);
-    const v = gia ? (gia.annullato ? await ctx.archivio.ripristina('fondi', ID_ALLIANZ) : gia)
-      : await ctx.archivio.crea('fondi', { nome: 'Fondo Allianz', ordine: 1 }, ID_ALLIANZ);
-    metti(s.fondi, v);
+    metti(s.fondi, await R.assicuraFondo(ctx.archivio, R.ID_ALLIANZ));
     ctx.segnalaCambio('fondi');
     disegna();
   } catch (e) { ctx.avvisa('Non riuscito: ' + e.message, true); }
@@ -371,7 +367,7 @@ function apriFormFondo(f, cosa) {
       } catch (e) { tasto.disabled = false; sbaglio('Non salvato: ' + e.message); }
     } },
     el('p', { class: 'tenue' }, versamento
-      ? 'Quanto hai versato nel fondo. L\'uscita dalla Banca la segni in Movimenti, come sempre.'
+      ? 'Di solito il versamento nasce importando la lista della banca. Se lo scrivi qui, all\'importazione ti propongo di collegarlo: non si conta due volte.'
       : 'Il valore scritto sull\'ultimo estratto Allianz, alla sua data.'),
     importo,
     el('h3', { class: 'etichetta' }, versamento ? 'Data del versamento' : 'Data dell\'estratto'), data,
@@ -395,7 +391,7 @@ function apriStorico(idFondo) {
     voci.length
       ? el('ul', { class: 'elenco ris-storico' }, voci.map((x) => el('li', { class: x.v.annullato ? 'annullata' : null },
         el('span', { class: 'voce-testo' }, dataIt(x.v.data) + ' · ' + x.testo + ' ' + euro(x.importo),
-          x.v.nota ? el('small', {}, '«' + x.v.nota + '»') : null, x.v.annullato ? el('small', {}, 'annullato') : null),
+          x.v.nota ? el('small', {}, '«' + x.v.nota + '»') : null, x.v.movimento ? el('small', {}, 'collegato al movimento') : null, x.v.annullato ? el('small', {}, 'annullato') : null),
         el('button', { type: 'button', class: 'pulsante piccolo' + (x.v.annullato ? '' : ' pericolo'),
           onclick: () => cambiaAnnullato(x.raccolta, x.v, !x.v.annullato, () => apriStorico(idFondo)) }, x.v.annullato ? 'Ripristina' : 'Annulla'))))
       : el('p', { class: 'tenue' }, 'Ancora niente.'),
@@ -407,13 +403,15 @@ function apriStorico(idFondo) {
 async function cambiaAnnullato(raccolta, v, annulla, dopo) {
   const descr = raccolta === 'obiettivi' ? '«' + v.nome + '»'
     : (raccolta === 'versamenti-fondo' ? 'Versamento ' + euro(v.importo) : 'Valore ' + euro(v.valore)) + ' del ' + dataIt(v.data);
+  const collegato = raccolta === 'versamenti-fondo' && v.movimento;
   if (annulla) {
-    const ok = await ctx.chiedi('Annullare?', descr + '. Non conterà più, ma resta tra gli annullati e si può ripristinare.', 'Sì, annulla', 'No');
+    const ok = await ctx.chiedi('Annullare?', descr + '. Non conterà più' + (collegato ? ' e si annulla anche il movimento collegato' : '') + ', ma resta tra gli annullati e si può ripristinare.', 'Sì, annulla', 'No');
     if (!ok) return;
   }
   try {
-    const n = annulla ? await ctx.archivio.annulla(raccolta, v.id) : await ctx.archivio.ripristina(raccolta, v.id);
-    metti(s[LISTE[raccolta]], n);
+    const r = await R.cambiaInsieme(ctx.archivio, raccolta, v, annulla);
+    metti(s[LISTE[raccolta]], r.voce);
+    if (r.altra) { metti(s.movimenti, r.altra.voce); ctx.segnalaCambio(r.altra.raccolta); }
     ctx.segnalaCambio(raccolta);
     disegna();
     ctx.avvisa(annulla ? 'Annullato. Lo trovi spuntando «annullati».' : 'Ripristinato.');
@@ -448,8 +446,7 @@ export default {
     ctx = contesto;
     D = ctx.D;
     C = ctx.C;
-    const defs = R.definizioniRaccolte(D.controlli);
-    for (const nome of MIE) if (!D.RACCOLTE[nome]) D.aggiungiRaccolta(nome, defs[nome]);
+    R.dichiaraRaccolte(D);
     principale = el('div', { class: 'ris' });
     ctx.elemento.replaceChildren(principale);
     ctx.suCambio((raccolta, daChi) => {

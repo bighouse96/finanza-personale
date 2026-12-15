@@ -433,10 +433,12 @@
 
   /**
    * Proposta per una riga: { tipo, categoria, contoA, regola: 'utente'|'fissa'|null }.
+   * Con `fondi` (quelli a cui si può versare), una regola con `fondo` propone { tipo: 'fondo', fondo } sulle
+   * uscite: queste regole vengono prima delle altre.
    * regoleUtente: [{ id, testo, categoria }] (non annullate), in ordine; vince la prima che compare
    * nella descrizione ed è del verso giusto. categorie/conti: elenchi dell'archivio.
    */
-  function proponi(riga, regoleUtente, categorie, conti) {
+  function proponi(riga, regoleUtente, categorie, conti, fondi) {
     var tipoSegno = riga.segno === 'dare' ? 'uscita' : 'entrata';
     var cat = {};
     (categorie || []).forEach(function (c) { if (!c.annullato) cat[c.id] = c; });
@@ -445,6 +447,12 @@
     var testo = normalizzaDescrizione(riga.descrizione);
 
     var rs = regoleUtente || [];
+    var delFondo = riga.segno !== 'dare' ? [] : rs.filter(function (x) {
+      if (!x || x.annullato || !x.fondo || !(fondi || []).some(function (f) { return f.id === x.fondo; })) return false;
+      var parola = normalizzaDescrizione(x.testo);
+      return !!parola && testo.indexOf(parola) >= 0;
+    });
+    if (delFondo.length) return { tipo: 'fondo', categoria: null, contoA: null, fondo: delFondo[0].fondo, regola: 'utente', idRegola: delFondo[0].id };
     for (var i = 0; i < rs.length; i++) {
       var r = rs[i];
       if (!r || r.annullato || !r.testo) continue;
@@ -475,6 +483,23 @@
   /** Testo per una nuova regola dopo un cambio di categoria: l'esercente, in maiuscolo. */
   function testoRegola(riga) {
     return spazi(riga.esercente || riga.descrizione).toUpperCase().slice(0, 40);
+  }
+
+  /**
+   * Controlla la parola che riconosce il fondo: null se va bene, altrimenti il motivo.
+   * Deve comparire nella descrizione e non può contenere un numero lungo (polizza, mandato).
+   */
+  function problemaParola(parola, riga) {
+    var p = normalizzaDescrizione(parola);
+    if (p.length < 3) return 'Scrivi almeno tre lettere.';
+    if (/\d{4,}/.test(p)) return 'Usa solo parole, senza numeri di polizza.';
+    if (riga && normalizzaDescrizione(riga.descrizione).indexOf(p) < 0) return 'Questa parola non c\'è nella descrizione della banca.';
+    return null;
+  }
+
+  /** Id del movimento nato da una riga: lo stesso se si riprova, per non creare due versamenti. */
+  function idDaImpronta(impronta) {
+    return ('imp-' + String(impronta).replace(/[^A-Za-z0-9]+/g, '-')).slice(0, 60);
   }
 
   // ---------- Doppioni ----------
@@ -524,7 +549,8 @@
   // ---------- Dalla riga al movimento ----------
 
   /**
-   * Campi del movimento da creare. scelta: { tipo, categoria, contoA } (dalla proposta, eventualmente cambiata).
+   * Campi del movimento da creare. Un versamento al fondo (scelta.fondo) può non avere categoria.
+   * scelta: { tipo, categoria, contoA, fondo } (dalla proposta, eventualmente cambiata).
    * Lancia un errore leggibile se manca qualcosa (es. categoria di un'entrata).
    */
   function movimentoDa(riga, scelta, idConto) {
@@ -547,8 +573,8 @@
     } else {
       var atteso = riga.segno === 'dare' ? 'uscita' : 'entrata';
       if (s.tipo !== atteso) throw new Error('Riga del ' + riga.dataContabile + ': tipo non coerente con l\'importo letto dal PDF.');
-      if (!s.categoria) throw new Error('Riga del ' + riga.dataContabile + ' (' + (riga.esercente || '') + '): scegli la categoria.');
-      campi.categoria = s.categoria;
+      if (!s.categoria && !s.fondo) throw new Error('Riga del ' + riga.dataContabile + ' (' + (riga.esercente || '') + '): scegli la categoria.');
+      if (s.categoria) campi.categoria = s.categoria;
     }
     return campi;
   }
@@ -580,6 +606,8 @@
     proponi: proponi,
     testoRegola: testoRegola,
     ricordaDiSolito: ricordaDiSolito,
+    problemaParola: problemaParola,
+    idDaImpronta: idDaImpronta,
     confronta: confronta,
     spuntaIniziale: spuntaIniziale,
     movimentoDa: movimentoDa,

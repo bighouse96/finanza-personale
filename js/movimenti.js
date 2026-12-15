@@ -3,7 +3,9 @@
 // Contratto delle sezioni: sessioni/dati.md («Sezioni»). Calcoli in js/calcoli.js, dati in js/dati.js.
 // Casella «Detraibile 730» (F6): regole in js/calcoli-detrazioni.js, dati in sessioni/dati-detrazioni.md.
 import './calcoli-detrazioni.js';
+import './calcoli-risparmi.js'; // collegamento con il versamento al fondo (F10)
 const CD = window.CalcoliDetrazioni;
+const RF = window.CalcoliRisparmi;
 
 const CHIAVE_BOZZA = 'fp-bozza-movimento';
 const MAX_RIGHE = 300;
@@ -63,7 +65,7 @@ function frase(m) {
   }
   const k = categoria(m.categoria);
   return {
-    titolo: k ? k.nome : 'Senza categoria',
+    titolo: m.versamentoFondo && m.tipo === 'uscita' ? 'Versamento al fondo' : k ? k.nome : 'Senza categoria',
     dettaglio: [nomeConto(m.conto), m.tramite === 'paypal' ? 'PayPal' : m.tramite, m.nota ? '«' + m.nota + '»' : ''].filter(Boolean).join(' · '),
   };
 }
@@ -197,7 +199,9 @@ function aggiornaSaldi() {
 function aggiornaElenco() {
   let lista = s.movimenti.filter((m) => s.annullati || !m.annullato);
   if (s.soloConto) lista = lista.filter((m) => m.conto === s.soloConto || m.contoA === s.soloConto);
-  lista = C.cerca(lista, s.cerca, nomi());
+  // Il titolo «Versamento al fondo» si deve trovare anche cercandolo.
+  const trovati = new Set(C.cerca(lista.map((m) => (m.versamentoFondo ? { ...m, nota: (m.nota || '') + ' versamento al fondo' } : m)), s.cerca, nomi()).map((m) => m.id));
+  lista = lista.filter((m) => trovati.has(m.id));
   viste.filtro.replaceChildren(s.soloConto
     ? el('button', { type: 'button', class: 'chip scelto', onclick: () => { s.soloConto = null; aggiornaSaldi(); aggiornaElenco(); } }, 'Solo ' + nomeConto(s.soloConto) + '  ✕')
     : '');
@@ -428,6 +432,7 @@ function apriForm(preset) {
     }
     if (c <= 0) { erroreImporto.textContent = 'L\'importo deve essere maggiore di zero.'; erroreImporto.hidden = false; return; }
     const manca = (t) => { messaggio.textContent = t; messaggio.hidden = false; };
+    if (voce && voce.versamentoFondo && f.tipo !== 'uscita') return manca('È collegato al fondo: prima tocca «Scollega dal fondo» nel dettaglio.');
     if (f.tipo !== 'giroconto' && !f.categoria) return manca('Scegli la categoria.');
     if (!f.conto) return manca('Scegli il conto.');
     if (f.tipo === 'giroconto' && (!f.contoA || f.contoA === f.conto)) return manca('Scegli due conti diversi.');
@@ -450,7 +455,11 @@ function apriForm(preset) {
     tasto.disabled = true;
     try {
       let v;
-      if (voce) v = await ctx.archivio.aggiorna('movimenti', voce.id, campi);
+      if (voce && voce.versamentoFondo) {
+        const r = await RF.aggiornaInsieme(ctx.archivio, voce, campi);
+        v = r.movimento;
+        if (r.versamento) ctx.segnalaCambio('versamenti-fondo');
+      } else if (voce) v = await ctx.archivio.aggiorna('movimenti', voce.id, campi);
       else {
         Object.keys(campi).forEach((k) => { if (campi[k] == null) delete campi[k]; });
         v = await ctx.archivio.crea('movimenti', campi);
@@ -501,10 +510,13 @@ function apriDettaglio(id) {
     m.tramite ? ['Tramite', C.valoreLeggibile('tramite', m.tramite)] : null,
     m.nota ? ['Nota', m.nota] : null,
     CD.tipo(m.detraibile) ? ['Detraibile 730', CD.tipo(m.detraibile).nome] : null,
+    m.versamentoFondo ? ['Fondo', 'collegato al versamento: nel Riepilogo è «Investito»'] : null,
   ].filter(Boolean);
   const contantiDetraibile = m.tipo === 'uscita' && CD.contantiDaAvvisare(m.detraibile, c);
   const primaDelSaldo = c && m.data < c.dataSaldoIniziale;
-  const storia = C.descriviStoria(m, nomi());
+  // Il collegamento al fondo si racconta a parole, senza l'id del versamento.
+  const storia = C.descriviStoria(m, nomi()).map((r) => ({ ...r, cambi: r.cambi.map((c) => (!c.startsWith('versamentoFondo ') ? c : c.endsWith('→ —') ? 'scollegato dal fondo' : 'collegato al fondo')) }));
+  const collegabile = !m.annullato && m.tipo === 'uscita' && !m.spesaCoppia && !m.pareggioCoppia;
   const NOMI_STORIA = { creato: 'creato', modifica: 'modificato', annulla: 'annullato', ripristina: 'ripristinato', 'ripristino-copia': 'dalla copia' };
 
   apriPannello('Movimento',
@@ -519,7 +531,10 @@ function apriDettaglio(id) {
       m.annullato
         ? el('button', { type: 'button', class: 'pulsante primario', onclick: () => cambiaAnnullato(m, false) }, 'Ripristina')
         : [el('button', { type: 'button', class: 'pulsante primario', onclick: () => apriForm({ modifica: m }) }, 'Modifica'),
-          el('button', { type: 'button', class: 'pulsante pericolo', onclick: () => cambiaAnnullato(m, true) }, 'Annulla movimento')]),
+          el('button', { type: 'button', class: 'pulsante pericolo', onclick: () => cambiaAnnullato(m, true) }, 'Annulla movimento')],
+      m.annullato ? null : m.versamentoFondo
+        ? el('button', { type: 'button', class: 'pulsante', onclick: () => scollega(m) }, 'Scollega dal fondo')
+        : collegabile ? el('button', { type: 'button', class: 'pulsante', onclick: () => apriCollega(m) }, 'Collega al fondo') : null),
     el('div', { class: 'scheda' },
       el('h3', { class: 'etichetta' }, 'Storia'),
       el('ul', { class: 'storia' }, storia.map((r) => el('li', {},
@@ -527,16 +542,71 @@ function apriDettaglio(id) {
         r.cambi.length ? el('small', {}, r.cambi.join(' · ')) : null)))));
 }
 
+// ---------- Collegamento con il fondo (F10) ----------
+
+async function apriCollega(m) {
+  let versamenti, fondi;
+  try {
+    [versamenti, fondi] = await Promise.all([ctx.archivio.elenco('versamenti-fondo'), ctx.archivio.elenco('fondi')]);
+  } catch (e) { ctx.avvisa('Non riesco a leggere i versamenti: ' + e.message, true); return; }
+  const simili = RF.versamentiSimili({ data: m.data, importo: m.importo }, versamenti);
+  const scelte = RF.fondiPerVersare(fondi);
+  const nomeFondo = (id) => (fondi.find((x) => x.id === id) || {}).nome || 'Fondo';
+  const tasti = [];
+  const collega = async (dati) => {
+    tasti.forEach((t) => { t.disabled = true; });
+    try {
+      const r = await RF.collegaVersamento(ctx.archivio, m, dati);
+      metti(s.movimenti, r.movimento);
+      aggiornaElenco();
+      ctx.segnalaCambio('movimenti');
+      ctx.segnalaCambio('fondi');
+      ctx.segnalaCambio('versamenti-fondo');
+      ctx.avvisa('Collegato al versamento di ' + euro(r.versamento.importo) + '.');
+      apriDettaglio(m.id);
+    } catch (e) { tasti.forEach((t) => { t.disabled = false; }); ctx.avvisa('Non collegato: ' + e.message, true); }
+  };
+  const tasto = (testo, classe, dati) => {
+    const t = el('button', { type: 'button', class: 'pulsante largo ' + classe, onclick: () => collega(dati) }, testo);
+    tasti.push(t);
+    return t;
+  };
+  apriPannello('Collega al fondo',
+    el('p', {}, el('strong', {}, segno(m) + euro(m.importo)), ' del ' + C.valoreLeggibile('data', m.data)),
+    el('p', { class: 'tenue' }, 'Collegato, il movimento diventa «Versamento al fondo»: il saldo del conto non cambia, e nel Riepilogo è «Investito» e non una spesa.'),
+    el('div', { class: 'scheda' }, el('h3', { class: 'etichetta' }, 'Versamenti già inseriti'),
+      simili.length
+        ? simili.map((v) => el('p', {}, tasto('Collega a ' + euro(v.importo) + ' del ' + C.valoreLeggibile('data', v.data) + ' · ' + nomeFondo(v.fondo), 'primario', { fondo: v.fondo, idVersamento: v.id })))
+        : el('p', { class: 'tenue' }, 'Nessun versamento libero di ' + euro(m.importo) + ' entro ' + RF.GIORNI_VERSAMENTO + ' giorni.')),
+    el('div', { class: 'scheda' }, el('h3', { class: 'etichetta' }, simili.length ? 'Se è un altro versamento' : 'Non l\'hai ancora inserito nel fondo?'),
+      scelte.map((f) => el('p', {}, tasto('Crea il versamento in ' + f.nome, simili.length ? '' : 'primario', { fondo: f.id })))));
+}
+
+async function scollega(m) {
+  const ok = await ctx.chiedi('Scollegare dal fondo?', 'Il movimento torna una spesa normale nel Riepilogo. Il versamento resta nel fondo: se non serve, annullalo da Risparmi.', 'Sì, scollega', 'No');
+  if (!ok) return;
+  try {
+    const r = await RF.scollegaVersamento(ctx.archivio, m);
+    metti(s.movimenti, r.movimento);
+    aggiornaElenco();
+    ctx.segnalaCambio('movimenti');
+    ctx.segnalaCambio('versamenti-fondo');
+    ctx.avvisa('Scollegato dal fondo.');
+    apriDettaglio(m.id);
+  } catch (e) { ctx.avvisa('Non riuscito: ' + e.message, true); }
+}
+
 async function cambiaAnnullato(m, annulla) {
   if (annulla) {
     const ok = await ctx.chiedi('Annullare il movimento?',
-      segno(m) + euro(m.importo) + ' · ' + frase(m).titolo + '. Non conterà più nei saldi, ma resta tra gli annullati e si può ripristinare.',
+      segno(m) + euro(m.importo) + ' · ' + frase(m).titolo + '. Non conterà più nei saldi' + (m.versamentoFondo ? ' e si annulla anche il versamento collegato nel fondo' : '') + ', ma resta tra gli annullati e si può ripristinare.',
       'Sì, annulla', 'No');
     if (!ok) return;
   }
   try {
-    const v = annulla ? await ctx.archivio.annulla('movimenti', m.id) : await ctx.archivio.ripristina('movimenti', m.id);
-    metti(s.movimenti, v);
+    const r = await RF.cambiaInsieme(ctx.archivio, 'movimenti', m, annulla);
+    metti(s.movimenti, r.voce);
+    if (r.altra) ctx.segnalaCambio(r.altra.raccolta);
     aggiornaSaldi();
     aggiornaElenco();
     ctx.segnalaCambio('movimenti');
@@ -554,6 +624,7 @@ export default {
     ctx = contesto;
     D = ctx.D;
     C = ctx.C;
+    RF.dichiaraRaccolte(D);
     ctx.suCambio((raccolta, daChi) => {
       if (daChi === 'movimenti') return;
       if (raccolta === 'tutto' || raccolta === 'conti' || raccolta === 'categorie' || raccolta === 'movimenti') { viste = null; chiudiPannello(); ricarica(); }

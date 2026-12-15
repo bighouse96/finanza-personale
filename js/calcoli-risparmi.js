@@ -41,6 +41,7 @@
           k.data(v.data, 'data');
           k.centesimi(v.importo, 'importo', true);
           k.testo(v.nota, 'nota', true);
+          k.testo(v.movimento, 'movimento', true);
         }
       },
       'valori-fondo': {
@@ -192,6 +193,157 @@
 
   // ---------- Storia leggibile ----------
 
+  // ---------- Versamento collegato al movimento (F10) ----------
+  // movimento.versamentoFondo = id del versamento; versamento.movimento = id del movimento.
+  // Le funzioni con `a` ricevono l'Archivio: le usano importa.js, movimenti.js e risparmi.js, così il
+  // collegamento si fa in un modo solo. Se il secondo salvataggio non riesce, si torna indietro sul primo.
+
+  var ID_ALLIANZ = 'allianz';
+  var NOME_ALLIANZ = 'Fondo Allianz';
+  var GIORNI_VERSAMENTO = 7;
+
+  /** Dichiara le raccolte dei risparmi che mancano: più sezioni le usano, la prima che parte le registra. */
+  function dichiaraRaccolte(D) {
+    var defs = definizioniRaccolte(D.controlli);
+    Object.keys(defs).forEach(function (n) { if (!D.RACCOLTE[n]) D.aggiungiRaccolta(n, defs[n]); });
+  }
+
+  /** Fondi a cui si può versare: quelli attivi o, se non ce ne sono, il fondo Allianz (nasce alla conferma). */
+  function fondiPerVersare(fondi) {
+    var vivi = attivi(fondi).slice().sort(function (x, y) { return (x.ordine || 0) - (y.ordine || 0); });
+    return vivi.length ? vivi : [{ id: ID_ALLIANZ, nome: NOME_ALLIANZ }];
+  }
+
+  function giorniTra(x, y) { return Math.abs(Math.round((Date.parse(x) - Date.parse(y)) / 86400000)); }
+
+  /** Versamenti liberi (vivi, senza movimento) con lo stesso importo, entro 7 giorni; prima il più vicino. */
+  function versamentiSimili(dati, versamenti) {
+    return attivi(versamenti).filter(function (v) {
+      return !v.movimento && v.importo === dati.importo && (!dati.fondo || v.fondo === dati.fondo) && giorniTra(v.data, dati.data) <= GIORNI_VERSAMENTO;
+    }).sort(function (x, y) { return giorniTra(x.data, dati.data) - giorniTra(y.data, dati.data) || (x.creato || 0) - (y.creato || 0); });
+  }
+
+  /** Per ogni riga { data, importo, fondo } il versamento simile o null; un versamento va a una riga sola. */
+  function abbinaVersamenti(righe, versamenti) {
+    var usati = {};
+    return righe.map(function (r) {
+      var v = versamentiSimili(r, versamenti).filter(function (x) { return !usati[x.id]; })[0] || null;
+      if (v) usati[v.id] = true;
+      return v;
+    });
+  }
+
+  async function assicuraFondo(a, id) {
+    var f = await a.leggi('fondi', id);
+    if (f) return f.annullato ? a.ripristina('fondi', id) : f;
+    if (id !== ID_ALLIANZ) throw new Error('Fondo non trovato.');
+    return a.crea('fondi', { nome: NOME_ALLIANZ, ordine: 1 }, ID_ALLIANZ);
+  }
+
+  /**
+   * Il versamento per un movimento, già collegato: quello scelto (idVersamento) o uno nuovo.
+   * Quello nuovo ha un id ricavato dal movimento: riprovando dopo un errore non se ne crea un secondo.
+   */
+  async function versamentoPer(a, idMovimento, dati) {
+    await assicuraFondo(a, dati.fondo);
+    if (dati.idVersamento) {
+      var scelto = await a.leggi('versamenti-fondo', dati.idVersamento);
+      if (!scelto || scelto.annullato || (scelto.movimento && scelto.movimento !== idMovimento)) throw new Error('Il versamento scelto non è più libero: ricontrolla.');
+      return a.aggiorna('versamenti-fondo', scelto.id, { movimento: idMovimento });
+    }
+    var campi = { fondo: dati.fondo, data: dati.data, importo: dati.importo, movimento: idMovimento };
+    var id = 'ver-' + idMovimento;
+    var gia = await a.leggi('versamenti-fondo', id);
+    if (!gia) return a.crea('versamenti-fondo', campi, id);
+    if (!gia.annullato && gia.movimento !== idMovimento) return a.crea('versamenti-fondo', campi); // ora è di un altro
+    if (gia.annullato) await a.ripristina('versamenti-fondo', id);
+    return a.aggiorna('versamenti-fondo', id, campi);
+  }
+
+  async function lasciaVersamento(a, versamento, eraScelto) {
+    if (eraScelto) await a.aggiorna('versamenti-fondo', versamento.id, { movimento: null });
+    else await a.annulla('versamenti-fondo', versamento.id);
+  }
+
+  /** Crea insieme movimento e versamento. dati: { fondo, idVersamento }. Restituisce { movimento, versamento }. */
+  async function creaConVersamento(a, campi, idMovimento, dati) {
+    var v = await versamentoPer(a, idMovimento, { fondo: dati.fondo, idVersamento: dati.idVersamento, data: campi.data, importo: campi.importo });
+    try {
+      var m = await a.crea('movimenti', Object.assign({}, campi, { versamentoFondo: v.id }), idMovimento);
+      return { movimento: m, versamento: v };
+    } catch (e) {
+      await lasciaVersamento(a, v, !!dati.idVersamento);
+      throw e;
+    }
+  }
+
+  /** Collega un movimento che c'è già. cambi: altri campi del movimento da scrivere insieme. */
+  async function collegaVersamento(a, movimento, dati, cambi) {
+    if (movimento.annullato || movimento.tipo !== 'uscita') throw new Error('Si collega al fondo solo un\'uscita non annullata.');
+    if (movimento.versamentoFondo) throw new Error('Il movimento è già collegato al fondo.');
+    var v = await versamentoPer(a, movimento.id, { fondo: dati.fondo, idVersamento: dati.idVersamento, data: movimento.data, importo: movimento.importo });
+    try {
+      var m = await a.aggiorna('movimenti', movimento.id, Object.assign({}, cambi || {}, { versamentoFondo: v.id }));
+      return { movimento: m, versamento: v };
+    } catch (e) {
+      await lasciaVersamento(a, v, !!dati.idVersamento);
+      throw e;
+    }
+  }
+
+  /** L'altra metà del collegamento, se c'è davvero e punta indietro. */
+  async function altraMeta(a, raccolta, voce) {
+    var daMovimento = raccolta === 'movimenti';
+    var id = daMovimento ? voce.versamentoFondo : voce.movimento;
+    if (!id) return null;
+    var altra = daMovimento ? 'versamenti-fondo' : 'movimenti';
+    var v = await a.leggi(altra, id);
+    return v && (daMovimento ? v.movimento : v.versamentoFondo) === voce.id ? { raccolta: altra, voce: v } : null;
+  }
+
+  /** Toglie il collegamento: restano tutti e due, e il movimento torna una spesa normale. */
+  async function scollegaVersamento(a, movimento) {
+    var altra = await altraMeta(a, 'movimenti', movimento);
+    var m = await a.aggiorna('movimenti', movimento.id, { versamentoFondo: null });
+    var v = null;
+    if (altra && !altra.voce.annullato) {
+      try { v = await a.aggiorna('versamenti-fondo', altra.voce.id, { movimento: null }); } catch (e) {
+        await a.aggiorna('movimenti', movimento.id, { versamentoFondo: altra.voce.id });
+        throw e;
+      }
+    }
+    return { movimento: m, versamento: v };
+  }
+
+  /** Annulla o ripristina una voce e quella collegata. Restituisce { voce, altra: { raccolta, voce } | null }. */
+  async function cambiaInsieme(a, raccolta, voce, annulla) {
+    var fai = function (r, id, su) { return su ? a.annulla(r, id) : a.ripristina(r, id); };
+    var altra = await altraMeta(a, raccolta, voce);
+    var n = await fai(raccolta, voce.id, annulla);
+    if (!altra || altra.voce.annullato === annulla) return { voce: n, altra: null };
+    try {
+      return { voce: n, altra: { raccolta: altra.raccolta, voce: await fai(altra.raccolta, altra.voce.id, annulla) } };
+    } catch (e) {
+      await fai(raccolta, voce.id, !annulla);
+      throw e;
+    }
+  }
+
+  /** Corregge un movimento collegato; importo e data cambiati passano anche al versamento. */
+  async function aggiornaInsieme(a, movimento, campi) {
+    var altra = await altraMeta(a, 'movimenti', movimento);
+    var m = await a.aggiorna('movimenti', movimento.id, campi);
+    var cambi = {};
+    ['importo', 'data'].forEach(function (k) { if (m[k] !== movimento[k]) cambi[k] = m[k]; });
+    if (!altra || altra.voce.annullato || !Object.keys(cambi).length) return { movimento: m, versamento: null };
+    try {
+      return { movimento: m, versamento: await a.aggiorna('versamenti-fondo', altra.voce.id, cambi) };
+    } catch (e) {
+      await a.aggiorna('movimenti', movimento.id, { importo: movimento.importo, data: movimento.data });
+      throw e;
+    }
+  }
+
   var ETICHETTE = { nome: 'nome', cifra: 'cifra', data: 'data', alimento: 'come', conto: 'conto', messo: 'messi', importo: 'importo', valore: 'valore', nota: 'nota', annullato: 'annullato' };
   var IMPORTI = ['cifra', 'messo', 'importo', 'valore'];
 
@@ -234,6 +386,18 @@
   var CalcoliRisparmi = {
     MESI_VALORE_VECCHIO: MESI_VALORE_VECCHIO,
     definizioniRaccolte: definizioniRaccolte,
+    ID_ALLIANZ: ID_ALLIANZ,
+    GIORNI_VERSAMENTO: GIORNI_VERSAMENTO,
+    dichiaraRaccolte: dichiaraRaccolte,
+    fondiPerVersare: fondiPerVersare,
+    versamentiSimili: versamentiSimili,
+    abbinaVersamenti: abbinaVersamenti,
+    assicuraFondo: assicuraFondo,
+    creaConVersamento: creaConVersamento,
+    collegaVersamento: collegaVersamento,
+    scollegaVersamento: scollegaVersamento,
+    cambiaInsieme: cambiaInsieme,
+    aggiornaInsieme: aggiornaInsieme,
     aggiungiMesi: aggiungiMesi,
     mesiInteri: mesiInteri,
     statoObiettivo: statoObiettivo,

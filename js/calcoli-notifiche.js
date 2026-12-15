@@ -53,27 +53,72 @@
   }
 
   /**
-   * Quello che va al Worker: solo giorno e quante scadenze, niente nomi né importi.
-   * [{ giorno, quante }] in ordine di giorno.
+   * Avvisi della prepagata che non basta (F11). `scoperte` viene da CalcoliScadenze.prepagateScoperte.
+   * Il giorno è la data scoperta − 3, oppure il primo orario utile: oggi se l'ora scelta deve ancora arrivare, se no domani.
+   * Una notifica sola per ogni data scoperta: `memoria` { 'conto|scadenza': giorno } è quello che il Worker ha già avuto.
+   * Se il giorno in memoria è oggi resta oggi (il Worker non manda due volte), se è passato non si ripete.
+   * Restituisce { giorni: [giorno], memoria } (memoria nuova, solo con le date ancora scoperte).
    */
-  function perGiorno(elenco) {
+  function avvisiPrepagata(scoperte, oggi, oraAdesso, ora, memoria) {
+    var utile = oraAdesso < ora ? oggi : S.piuGiorni(oggi, 1);
+    var fino = S.piuGiorni(oggi, GIORNI);
+    var giorni = [], nuova = {};
+    (scoperte || []).forEach(function (x) {
+      var chiave = x.conto.id + '|' + x.scadenza;
+      var g = (memoria || {})[chiave];
+      if (!g || g > oggi) {
+        g = S.piuGiorni(x.data, -S.PREAVVISO);
+        if (g < utile) g = utile;
+        if (g > fino) return;
+      }
+      nuova[chiave] = g;
+      if (g >= oggi && giorni.indexOf(g) === -1) giorni.push(g);
+    });
+    return { giorni: giorni.sort(), memoria: nuova };
+  }
+
+  /**
+   * Quando cambia l'ora dell'avviso: via dalla memoria le notifiche non ancora partite con l'ora vecchia,
+   * così si ricalcolano con quella nuova.
+   */
+  function memoriaDopoCambioOra(memoria, oggi, oraAdesso, oraVecchia) {
+    var r = {};
+    Object.keys(memoria || {}).forEach(function (k) {
+      if (memoria[k] < oggi || (memoria[k] === oggi && oraAdesso >= oraVecchia)) r[k] = memoria[k];
+    });
+    return r;
+  }
+
+  /**
+   * Quello che va al Worker: solo giorno, quante scadenze e, se serve, `prepagata: true`. Niente saldo, nomi né importi.
+   * [{ giorno, quante, prepagata? }] in ordine di giorno. `quante` può essere 0 solo con `prepagata`.
+   */
+  function perGiorno(elenco, giorniPrepagata) {
     var r = [];
     elenco.forEach(function (a) {
       var u = r[r.length - 1];
       if (u && u.giorno === a.giorno) u.quante++;
       else r.push({ giorno: a.giorno, quante: 1 });
     });
+    (giorniPrepagata || []).forEach(function (g) {
+      var x = r.filter(function (y) { return y.giorno === g; })[0];
+      if (x) x.prepagata = true;
+      else r.push({ giorno: g, quante: 0, prepagata: true });
+    });
+    r.sort(function (a, b) { return a.giorno < b.giorno ? -1 : a.giorno > b.giorno ? 1 : 0; });
     return r;
   }
 
   /** Testo della notifica, uguale a quello del Worker. */
-  function testo(quante) {
+  function testo(quante, prepagata) {
+    if (prepagata && !quante) return 'La prepagata potrebbe non bastare: tocca per vedere';
+    if (prepagata) return (quante === 1 ? '1 scadenza' : quante + ' scadenze') + ' in arrivo. La prepagata potrebbe non bastare';
     return quante === 1 ? '1 scadenza in arrivo: tocca per vedere' : quante + ' scadenze in arrivo';
   }
 
   /** Impronta breve dell'elenco, per non rimandarlo al Worker se non è cambiato. */
   function impronta(elenco, ora) {
-    var s = String(ora) + '|' + elenco.map(function (a) { return a.giorno + ':' + a.quante; }).join(',');
+    var s = String(ora) + '|' + elenco.map(function (a) { return a.giorno + ':' + a.quante + (a.prepagata ? 'p' : ''); }).join(',');
     var h = 5381;
     for (var i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
     return h.toString(36);
@@ -154,6 +199,8 @@
     MESI_ICS: MESI_ICS,
     dateAperte: dateAperte,
     avvisi: avvisi,
+    avvisiPrepagata: avvisiPrepagata,
+    memoriaDopoCambioOra: memoriaDopoCambioOra,
     perGiorno: perGiorno,
     testo: testo,
     impronta: impronta,

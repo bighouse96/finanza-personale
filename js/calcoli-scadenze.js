@@ -166,6 +166,59 @@
     return r.sort(function (a, b) { return a.data < b.data ? -1 : a.data > b.data ? 1 : (a.ricorrenza.nome < b.ricorrenza.nome ? -1 : 1); });
   }
 
+  /**
+   * Il saldo di una prepagata copre le uscite in arrivo? Parte da `saldo` (Calcoli.saldi) e toglie in ordine di data
+   * le uscite aperte dello stesso conto fino a giorno + giorni; quelle arrivate e non segnate contano da oggi.
+   * Le entrate ricorrenti contano solo se future, e dopo le uscite dello stesso giorno.
+   * null se basta, altrimenti { data, tra, manca, voce, scadenza, fino, mancaFino }:
+   * data = primo giorno scoperto (mai prima di oggi), manca = quanto serve per coprire tutto quel giorno,
+   * voce = prima ricorrenza che non ci sta, scadenza = la sua data vera (non cambia col passare dei giorni),
+   * mancaFino = quanto serve per non restare mai scoperti fino a `fino`.
+   */
+  function scoperto(idConto, saldo, ricorrenze, movimenti, giorno, giorni) {
+    var fino = piuGiorni(giorno, giorni == null ? 30 : giorni);
+    var eventi = [];
+    attive(ricorrenze).forEach(function (r) {
+      if (r.conto !== idConto) return;
+      var entrata = r.tipo === 'entrata';
+      daSegnare(r, movimenti, fino).forEach(function (x) {
+        if (entrata && x.data <= giorno) return;
+        eventi.push({ ricorrenza: r, entrata: entrata, scadenza: x.data, data: x.data < giorno ? giorno : x.data });
+      });
+    });
+    eventi.sort(function (a, b) {
+      if (a.data !== b.data) return a.data < b.data ? -1 : 1;
+      if (a.entrata !== b.entrata) return a.entrata ? 1 : -1;
+      if (a.scadenza !== b.scadenza) return a.scadenza < b.scadenza ? -1 : 1;
+      return a.ricorrenza.nome < b.ricorrenza.nome ? -1 : 1;
+    });
+    var resto = saldo, primo = null, manca = 0, mancaFino = 0;
+    eventi.forEach(function (e) {
+      resto += e.entrata ? e.ricorrenza.importo : -e.ricorrenza.importo;
+      if (e.entrata || resto >= 0) return;
+      if (!primo) primo = e;
+      if (e.data === primo.data) manca = -resto;
+      mancaFino = Math.max(mancaFino, -resto);
+    });
+    if (!primo) return null;
+    return { data: primo.data, tra: giorniTra(giorno, primo.data), manca: manca, voce: primo.ricorrenza,
+      scadenza: primo.scadenza, fino: fino, mancaFino: mancaFino };
+  }
+
+  /** Conti di tipo prepagata che restano scoperti: [{ conto, saldo, ...scoperto }]. `saldi` viene da Calcoli.saldi. */
+  function prepagateScoperte(conti, saldi, ricorrenze, movimenti, giorno, giorni) {
+    var r = [];
+    attive(conti).forEach(function (c) {
+      if (c.tipo !== 'prepagata' || !Number.isInteger(saldi[c.id])) return;
+      var x = scoperto(c.id, saldi[c.id], ricorrenze, movimenti, giorno, giorni);
+      if (!x) return;
+      x.conto = c;
+      x.saldo = saldi[c.id];
+      r.push(x);
+    });
+    return r.sort(function (a, b) { return a.data < b.data ? -1 : a.data > b.data ? 1 : 0; });
+  }
+
   function preavviso(r) { return Number.isInteger(r.preavviso) ? r.preavviso : PREAVVISO; }
 
   /** Giorno dell'avviso per F8: prossima − preavviso. */
@@ -297,6 +350,8 @@
     prossimaFutura: prossimaFutura,
     elencoDaSegnare: elencoDaSegnare,
     inArrivo: inArrivo,
+    scoperto: scoperto,
+    prepagateScoperte: prepagateScoperte,
     preavviso: preavviso,
     dataAvviso: dataAvviso,
     costo: costo,

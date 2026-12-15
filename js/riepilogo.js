@@ -143,7 +143,9 @@ function disegnaMese() {
     el('div', { class: 'rp-rimasto ' + (r.rimasto < 0 ? 'negativo' : 'positivo') },
       el('span', {}, 'Rimasto'),
       el('strong', { class: 'rp-num' }, euro(r.rimasto)),
-      el('span', { class: 'rp-pct' }, pct)));
+      el('span', { class: 'rp-pct' }, pct)),
+    // «di cui» solo se è vero: con un mese in perdita l'investito è più del rimasto.
+    r.investito ? riga(r.rimasto >= r.investito ? 'di cui Investito' : 'Investito', euro(r.investito), 'rp-sotto rp-investito') : null);
 }
 
 function barra(percentuale, classe) {
@@ -181,7 +183,7 @@ function disegnaCategorie() {
     el('ul', { class: 'rp-elenco' }, spese.map((k) => el('li', { class: 'rp-categoria' },
       el('div', { class: 'rp-riga' }, el('span', { class: 'rp-nome' }, k.nome), el('span', { class: 'rp-num' }, importo(k.importo))),
       barra(Math.round(k.importo * 100 / max), 'spesa')))),
-    R.ciSonoCoppia(s.movimenti, s.mese) ? el('p', { class: 'tenue piccolo' }, 'spese di coppia: conta la tua parte') : null);
+    R.ciSonoCoppia(s.movimenti, s.mese) ? el('p', { class: 'tenue piccolo' }, 'spese di coppia: conta la tua parte, anche se ha pagato l\'altra persona') : null);
 }
 
 function grafico(mesi) {

@@ -65,6 +65,20 @@
     return bDeveAdA > 0 ? { deve: 'b', a: 'a', importo: bDeveAdA } : { deve: 'a', a: 'b', importo: -bDeveAdA };
   }
 
+  /**
+   * Testata «a turni»: { tocca: 'a'|'b'|null (chi è in debito), saldo, pagatoA, pagatoB, differenza, datoA, datoB }.
+   * pagato = spese non annullate pagate da ciascuno, dall'inizio; dato = pareggi dati all'altra persona.
+   */
+  function turno(spese, pareggi) {
+    var r = { pagatoA: 0, pagatoB: 0, datoA: 0, datoB: 0 };
+    attivi(spese).forEach(function (s) { r[s.pagatoDa === 'a' ? 'pagatoA' : 'pagatoB'] += s.importo; });
+    attivi(pareggi).forEach(function (p) { r[p.da === 'a' ? 'datoA' : 'datoB'] += p.importo; });
+    r.saldo = saldo(spese, pareggi);
+    r.tocca = r.saldo.deve;
+    r.differenza = Math.abs(r.pagatoA - r.pagatoB);
+    return r;
+  }
+
   /** "2026-12" → "Dicembre 2026". */
   var MESI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
   function meseLeggibile(mese) {
@@ -124,7 +138,7 @@
     return nomi.a + ' ' + inTesto(s.quotaA) + ' / ' + nomi.b + ' ' + inTesto(s.importo - s.quotaA);
   }
 
-  var ETICHETTE = { data: 'data', importo: 'importo', descrizione: 'descrizione', pagatoDa: 'pagato da', quotaA: 'quota', divisione: 'divisione', da: 'da', a: 'a', movimento: 'movimento' };
+  var ETICHETTE = { data: 'data', importo: 'importo', descrizione: 'descrizione', pagatoDa: 'pagato da', quotaA: 'quota', divisione: 'divisione', da: 'da', a: 'a', movimento: 'movimento', categoria: 'categoria' };
   var DIVISIONI = { meta: 'metà', tuttaA: 'tutta di a', tuttaB: 'tutta di b', altro: 'altra quota' };
 
   function valoreLeggibile(campo, v, nomi) {
@@ -135,6 +149,7 @@
     if (campo === 'divisione') return (DIVISIONI[v] || String(v)).replace(/ di a$/, ' di ' + ((nomi && nomi.a) || 'a')).replace(/ di b$/, ' di ' + ((nomi && nomi.b) || 'b'));
     if (campo === 'data' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return v.split('-').reverse().join('/');
     if (campo === 'movimento') return 'collegato';
+    if (campo === 'categoria') return (nomi && nomi.categorie && nomi.categorie[v]) || 'categoria sconosciuta';
     return String(v);
   }
 
@@ -167,6 +182,7 @@
     divisione: divisione,
     debitoDiSpesa: debitoDiSpesa,
     saldo: saldo,
+    turno: turno,
     perMese: perMese,
     meseLeggibile: meseLeggibile,
     testoDivisione: testoDivisione,

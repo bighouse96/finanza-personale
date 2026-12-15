@@ -1,5 +1,5 @@
 // Notifiche delle scadenze (F8), un riquadro dentro Altro.
-// L'app calcola gli avvisi dei prossimi 60 giorni e manda al Worker solo { giorno, quante } con l'iscrizione push
+// L'app calcola gli avvisi dei prossimi 60 giorni e manda al Worker solo { giorno, quante, prepagata? } con l'iscrizione push
 // di questo dispositivo; il Worker li manda all'ora scelta. Riserva: file .ics per il Calendario.
 // Contratto: sessioni/dati.md («Sezioni»). Dati e regole: sessioni/dati-notifiche.md.
 import './calcoli-scadenze.js';
@@ -16,7 +16,7 @@ const ATTESA_INVIO = 2000;
 const RINNOVO_GIORNI = 7;
 
 let ctx;
-const s = { ricorrenze: [], movimenti: [], avvisi: [], firebase: false, lavoro: false, messaggio: null, errore: false, iscrizione: null, allarme: '' };
+const s = { ricorrenze: [], movimenti: [], conti: [], elenco: [], memoria: {}, firebase: false, lavoro: false, messaggio: null, errore: false, iscrizione: null, allarme: '' };
 
 function el(tag, attributi, ...figli) {
   const e = document.createElement(tag);
@@ -45,12 +45,20 @@ const inHome = () => window.matchMedia('(display-mode: standalone)').matches || 
 // ---------- Dati ----------
 
 const oggi = () => S.oggi();
-function calcola() { s.avvisi = N.avvisi(s.ricorrenze, s.movimenti, oggi()); }
+/** Elenco per il Worker: scadenze e giorni in cui la prepagata non basta (solo un sì, mai il saldo). */
+function calcola() {
+  const g = oggi();
+  const loc = locale();
+  const scoperte = S.prepagateScoperte(s.conti, ctx.C.saldi(s.conti, s.movimenti), s.ricorrenze, s.movimenti, g, N.GIORNI + S.PREAVVISO);
+  const p = N.avvisiPrepagata(scoperte, g, new Date().getHours(), loc.ora, loc.prepagata);
+  s.memoria = p.memoria;
+  s.elenco = N.perGiorno(N.avvisi(s.ricorrenze, s.movimenti, g), p.giorni);
+}
 
 async function ricarica() {
   const a = ctx.archivio;
-  const [ricorrenze, movimenti] = await Promise.all([a.elenco('ricorrenze', { ancheAnnullati: true }), a.elenco('movimenti')]);
-  Object.assign(s, { ricorrenze, movimenti });
+  const [ricorrenze, movimenti, conti] = await Promise.all([a.elenco('ricorrenze', { ancheAnnullati: true }), a.elenco('movimenti'), a.elenco('conti')]);
+  Object.assign(s, { ricorrenze, movimenti, conti });
   calcola();
 }
 
@@ -106,12 +114,13 @@ async function invia(forza) {
   if (!loc.attive || !WORKER) return;
   const sub = await iscrizioneAttuale();
   if (!sub) { salvaLocale({ attive: false }); s.iscrizione = null; disegna(); return; }
-  const elenco = N.perGiorno(s.avvisi);
+  calcola();
+  const { elenco, memoria } = s;
   const impronta = N.impronta(elenco, loc.ora) + ':' + sub.endpoint.slice(-12);
   const vecchio = !loc.inviato || S.giorniTra(loc.inviato, oggi()) >= RINNOVO_GIORNI;
-  if (!forza && impronta === loc.impronta && !vecchio) return;
+  if (!forza && impronta === loc.impronta && !vecchio) { salvaLocale({ prepagata: memoria }); return; }
   await chiama('/iscrivi', { iscrizione: sub.toJSON(), ora: loc.ora, avvisi: elenco });
-  salvaLocale({ impronta, inviato: oggi() });
+  salvaLocale({ impronta, inviato: oggi(), prepagata: memoria });
 }
 
 let timer = null;
@@ -144,7 +153,7 @@ function attiva() {
     let sub = await reg.pushManager.getSubscription();
     if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: daB64(chiave) });
     s.iscrizione = sub;
-    salvaLocale({ attive: true, impronta: null });
+    salvaLocale({ attive: true, impronta: null, prepagata: {} });
     await invia(true);
     s.messaggio = 'Notifiche attive. Prova con «Manda una prova».';
     s.errore = false;
@@ -154,7 +163,7 @@ function attiva() {
 function disattiva() {
   lavora(async () => {
     const sub = await iscrizioneAttuale();
-    salvaLocale({ attive: false, impronta: null });
+    salvaLocale({ attive: false, impronta: null, prepagata: {} });
     s.iscrizione = null;
     if (sub) {
       try { await chiama('/disattiva', { endpoint: sub.endpoint }); } finally { await sub.unsubscribe(); }
@@ -175,7 +184,8 @@ function prova() {
 }
 
 function cambiaOra(ev) {
-  salvaLocale({ ora: Number(ev.target.value) });
+  const loc = locale();
+  salvaLocale({ ora: Number(ev.target.value), prepagata: N.memoriaDopoCambioOra(loc.prepagata, oggi(), new Date().getHours(), loc.ora) });
   lavora(async () => {
     await invia(true);
     s.messaggio = 'Ora dell\'avviso salvata.';
@@ -204,14 +214,16 @@ function dataLunga(d) {
 }
 
 function rigaProssimo() {
-  const g = N.perGiorno(s.avvisi)[0];
+  const g = s.elenco[0];
   if (!g) return el('p', { class: 'tenue' }, 'Nessun avviso nei prossimi 60 giorni.');
-  return el('p', {}, 'Prossimo avviso: ', el('strong', {}, dataLunga(g.giorno)), ' · ', g.quante === 1 ? '1 scadenza' : g.quante + ' scadenze');
+  return el('p', {}, 'Prossimo avviso: ', el('strong', {}, dataLunga(g.giorno)), ' · ',
+    [g.quante ? (g.quante === 1 ? '1 scadenza' : g.quante + ' scadenze') : null, g.prepagata ? 'ricarica della prepagata' : null].filter(Boolean).join(' e '));
 }
 
 function parteNotifiche() {
   const loc = locale();
-  const parti = [el('p', { class: 'tenue' }, 'Avvisi delle scadenze anche ad app chiusa, qualche giorno prima (il preavviso di ogni scadenza). Il testo dice solo quante sono: nomi e importi restano sul telefono.')];
+  const parti = [el('p', { class: 'tenue' }, 'Avvisi delle scadenze anche ad app chiusa, qualche giorno prima (il preavviso di ogni scadenza). Il testo dice solo quante sono: nomi e importi restano sul telefono.'),
+    el('p', { class: 'tenue' }, 'Se la prepagata potrebbe non bastare, l\'avviso arriva 3 giorni prima. Usa il saldo dell\'ultima volta che hai aperto l\'app: segna le spese e le ricariche.')];
   let blocco = null;
   if (!s.firebase) blocco = 'Nel server di prova le notifiche sono spente. Il calendario qui sotto funziona.';
   else if (!WORKER) blocco = 'Il servizio delle notifiche non è ancora pubblicato.';
@@ -290,7 +302,7 @@ export default {
     disegna();
     inviaPoi();
     contesto.suCambio(async (raccolta) => {
-      if (raccolta !== 'ricorrenze' && raccolta !== 'movimenti' && raccolta !== 'tutto') return;
+      if (!['ricorrenze', 'movimenti', 'conti', 'tutto'].includes(raccolta)) return;
       try { await ricarica(); } catch (e) { return; }
       if (!s.lavoro) disegna();
       inviaPoi();

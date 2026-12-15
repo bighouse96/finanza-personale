@@ -10,6 +10,14 @@
 .scad-importo.uscita { color: var(--scad-uscita); }
 .scad-importo.entrata { color: var(--scad-entrata); }
 
+/* Avviso della prepagata: neutro se c'è tempo, colorato da 3 giorni prima */
+.scad-ricarica { margin-bottom: 1.1rem; border-left: 4px solid var(--tenue); }
+.scad-ricarica h3 { margin: 0 0 .35rem; font-size: 1.05rem; line-height: 1.3; }
+.scad-ricarica p { margin: 0 0 .3rem; font-size: .95rem; font-variant-numeric: tabular-nums; }
+.scad-ricarica strong { white-space: nowrap; }
+.scad-ricarica .scad-ricarica-nota { margin: .4rem 0 0; font-size: .82rem; opacity: .85; }
+.scad-ricarica.vicina { background: var(--avviso-sfondo); color: var(--avviso-testo); border-left-color: var(--avviso-testo); }
+
 /* Da segnare */
 .scad-da-segnare { margin-bottom: .6rem; border-left: 4px solid var(--avviso-testo); }
 .scad-da-segnare .tenue { margin: .1rem 0 .5rem; font-size: .9rem; }

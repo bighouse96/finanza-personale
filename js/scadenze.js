@@ -5,7 +5,7 @@ import './calcoli-scadenze.js';
 
 const S = window.CalcoliScadenze;
 const CHIAVE_BOZZA = 'fp-bozza-ricorrenza';
-const FINESTRA = 30; // giorni di «In arrivo» prima di «Mostra tutto»
+const FINESTRA = 30; // giorni di «In arrivo» prima di «Mostra tutto» e dell'avviso della prepagata
 
 const GENERI = [
   { id: 'abbonamento', nome: 'Abbonamento', tipo: 'uscita', esempio: 'es. Netflix' },
@@ -131,6 +131,8 @@ function disegna() {
     return;
   }
 
+  parti.push(...S.prepagateScoperte(s.conti, C.saldi(s.conti, s.movimenti), vive, s.movimenti, g, FINESTRA).map(avvisoPrepagata));
+
   if (daSegnare.length) {
     parti.push(el('section', { class: 'scad-blocco' },
       el('h3', { class: 'etichetta' }, 'Da segnare (' + daSegnare.length + ')'),
@@ -178,6 +180,16 @@ function disegna() {
   }
 
   corpo.replaceChildren(...parti);
+}
+
+/** Avviso «ricarica»: x viene da S.prepagateScoperte. Sparisce quando il saldo basta. */
+function avvisoPrepagata(x) {
+  const cifra = el('strong', {}, euro(x.manca));
+  return el('section', { class: 'scheda scad-ricarica' + (x.tra <= S.PREAVVISO ? ' vicina' : ''), 'aria-label': 'Ricarica ' + x.conto.nome },
+    el('h3', {}, x.conto.nome + ': ', x.tra === 0 ? 'ricarica subito almeno ' : 'entro il ' + dataBreve(x.data) + ' ricarica almeno ', cifra),
+    el('p', {}, 'Saldo usato: ' + euro(x.saldo) + '. ' + (x.saldo < 0 ? 'Il primo da coprire è ' : 'Il primo che non ci sta è ') + x.voce.nome + ' (' + euro(x.voce.importo) + ').'),
+    x.mancaFino > x.manca ? el('p', {}, 'Per coprire tutto fino al ' + dataBreve(x.fino) + ': ', el('strong', {}, euro(x.mancaFino)), '.') : null,
+    el('p', { class: 'scad-ricarica-nota' }, 'Il conto usa i movimenti segnati nell\'app. La notifica si basa sul saldo dell\'ultima apertura.'));
 }
 
 function schedaDaSegnare(x) {

@@ -2,7 +2,14 @@
 .coppia-saldo { padding: 1rem; text-align: center; }
 .coppia-frase { font-size: 1.45rem; font-weight: 700; margin: 0 0 .8rem; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 .coppia-saldo.pari .coppia-frase { color: var(--entrata); }
-.coppia-saldo .pulsante { min-height: 48px; }
+.coppia-turno { margin: 0; color: var(--tenue); }
+.coppia-turno .coppia-frase { display: block; margin: .1rem 0 .2rem; color: var(--testo); font-size: 1.8rem; overflow-wrap: anywhere; }
+.coppia-saldo.pari .coppia-frase { margin-bottom: .2rem; }
+.coppia-debito { margin: 0 0 .8rem; }
+.coppia-conti { border-top: 1px solid var(--bordo); padding-top: .5rem; text-align: left; }
+.coppia-riga { display: flex; justify-content: space-between; gap: .8rem; padding: .15rem 0; font-variant-numeric: tabular-nums; }
+.coppia-riga span:last-child { white-space: nowrap; }
+.coppia-pareggia { min-height: 44px; padding: 0 .8rem; margin-top: .3rem; }
 .coppia > .spunta { margin: 0 0 .2rem; }
 .mese-coppia h3 { font-size: .95rem; }
 .mese-riepilogo { font-size: .8rem; margin: -.2rem .2rem .35rem; font-variant-numeric: tabular-nums; }
