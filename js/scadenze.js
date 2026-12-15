@@ -102,7 +102,18 @@ async function allineaProssime() {
 
 // ---------- Pagina ----------
 
+let giornoDisegnato = null; // il giorno con cui sono scritti «tra N giorni» e «Da segnare»
+
+/** L'app resta aperta per giorni sull'iPhone: se è cambiato il giorno si ridisegna, mai mentre si scrive un importo. */
+function controllaGiorno() {
+  if (document.visibilityState !== 'visible' || !giornoDisegnato || giornoDisegnato === oggi()) return;
+  if (corpo.querySelector('input:not([hidden])')) return; // riprova al prossimo controllo
+  disegna();
+  if (dettaglioAperto) apriDettaglio(dettaglioAperto);
+}
+
 function disegna() {
+  giornoDisegnato = oggi();
   if (!contiVivi().length) {
     corpo.replaceChildren(el('div', { class: 'vuoto' },
       el('p', {}, 'Prima crea i conti nella sezione Movimenti.'),
@@ -566,6 +577,8 @@ export default {
         ricarica().then(() => { if (dettaglioAperto) apriDettaglio(dettaglioAperto); });
       }
     });
+    document.addEventListener('visibilitychange', controllaGiorno);
+    setInterval(controllaGiorno, 60 * 1000);
     await ricarica();
   },
 };
