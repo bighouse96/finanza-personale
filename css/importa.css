@@ -61,3 +61,8 @@
 .imp-corr-domanda { margin: .2rem 0 0; font-weight: 600; }
 .imp-corr p.tenue { margin: 0; }
 .imp-barra .imp-saldi-dopo { margin: 0 0 .4rem; text-align: center; }
+
+/* F13: commissione della ricarica */
+.imp-commissione { grid-column: 2 / -1; display: flex; flex-direction: column; gap: .25rem; }
+.imp-commissione label { display: flex; justify-content: space-between; align-items: center; gap: .6rem; }
+.imp-commissione input { font: inherit; font-size: 1rem; min-height: 40px; width: 6.5rem; padding: 0 .6rem; text-align: right; border-radius: 10px; border: 1px solid var(--bordo); background: var(--carta); color: var(--testo); }

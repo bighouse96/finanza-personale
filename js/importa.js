@@ -5,9 +5,11 @@
 // Versamento al fondo (F10): nasce insieme al movimento, collegato. Funzioni in js/calcoli-risparmi.js.
 import './calcoli-importa.js';
 import './calcoli-risparmi.js';
+import './calcoli-ricarica.js'; // commissione della ricarica prepagata (F13)
 
 const CI = window.CalcoliImporta;
 const RF = window.CalcoliRisparmi;
+const RI = window.CalcoliRicarica;
 const CAT_FONDO = 'cat-altre-spese'; // categoria di riserva: nel Riepilogo il versamento è «Investito»
 const RACCOLTA_REGOLE = 'regoleImport';
 const CONTO = 'banca';
@@ -155,6 +157,10 @@ async function prepara(estratto) {
     r.versamento = null; // versamento già inserito che somiglia
     r.versamentoDeciso = null; // 'collega' | 'nuovo'
     r.parola = ''; // parola da ricordare per il fondo
+    r.commissione = null; // testo scritto dall'utente; null = quella proposta
+    const ricarica = r.simile && RI.eRicarica(r.simile, s.conti) ? r.simile : null;
+    r.commissioneGia = ricarica ? RI.commissioneDi(ricarica.id, estratto.movimenti) : null;
+    r.commissioneAMano = ricarica && !r.commissioneGia ? RI.giaAMano(ricarica, estratto.movimenti) : null;
   });
 }
 
@@ -214,6 +220,53 @@ function parteFondo(r, ridisegna) {
         oninput: (e) => { r.parola = e.target.value; errore.textContent = problemaParola(r) || ''; ridisegna.barra(); } }), errore));
   }
   return parti.length ? el('div', { class: 'imp-fondo' }, parti) : null;
+}
+
+// ---------- Commissione della ricarica (F13) ----------
+
+/** Vero se la riga entra come ricarica, o si collega a una ricarica segnata a mano. */
+function haCommissione(r) {
+  if (r.stato === 'importato') return false;
+  if (r.stato === 'simile' && r.decisione === 'stesso') return RI.eRicarica(r.simile, s.conti);
+  return !!r.spunta && RI.eRicarica({ ...sceltaDa(r), conto: CONTO }, s.conti);
+}
+const stessaRicarica = (r) => r.stato === 'simile' && r.decisione === 'stesso';
+const commissioneViva = (r) => stessaRicarica(r) && r.commissioneGia && !r.commissioneGia.annullato;
+
+function testoCommissione(r) {
+  if (r.commissione != null) return r.commissione;
+  // Già tolta dall'utente, o già segnata a mano: si parte da zero.
+  if (stessaRicarica(r) && (r.commissioneGia || r.commissioneAMano)) return D.scriviImporto(0);
+  return D.scriviImporto(RI.COMMISSIONE);
+}
+/** Centesimi da aggiungere (0 = niente). Lancia un errore se il testo non si capisce. */
+function commissioneDa(r) {
+  return haCommissione(r) && !commissioneViva(r) ? RI.leggiTesto(testoCommissione(r), r.importo, D.leggiImporto) : 0;
+}
+function problemaCommissione(r) {
+  try { commissioneDa(r); return null; } catch (e) { return e.message; }
+}
+
+function parteCommissione(r, ridisegna) {
+  if (!haCommissione(r)) return null;
+  if (commissioneViva(r)) return el('div', { class: 'imp-commissione piccolo' }, 'Commissione di ' + euro(r.commissioneGia.importo) + ' già segnata');
+  const sotto = el('span', {});
+  const m = r.commissioneAMano && stessaRicarica(r) ? r.commissioneAMano : null;
+  const aggiorna = () => {
+    const problema = problemaCommissione(r);
+    sotto.className = problema ? 'errore piccolo' : 'tenue piccolo';
+    // Con una commissione già scritta a mano lo 0 vuol dire «non aggiungerne un'altra», non «arriva tutto».
+    sotto.textContent = problema || (m && !commissioneDa(r) ? 'Non ne aggiungo un\'altra.' : 'Sulla carta arrivano ' + euro(r.importo - commissioneDa(r)) + '. Scrivi 0 se non c\'è.');
+  };
+  aggiorna();
+  const nota = !stessaRicarica(r) ? null : r.commissioneGia ? 'L\'avevi annullata: scrivi 1,00 se la rivuoi.'
+    : m ? 'C\'è già un\'uscita di ' + euro(m.importo) + ' del ' + dataBreve(m.data) + ' dalla carta: se è la commissione, lascia 0.' : null;
+  return el('div', { class: 'imp-commissione' },
+    el('label', {}, stessaRicarica(r) ? 'Aggiungi commissione' : 'Commissione',
+      el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', value: testoCommissione(r),
+        // Come per la parola del fondo: mentre si scrive la riga non si ridisegna.
+        oninput: (e) => { r.commissione = e.target.value; aggiorna(); ridisegna.barra(); } })),
+    nota ? el('span', { class: 'piccolo' }, nota) : null, sotto);
 }
 
 // ---------- «Da correggere» (F12) ----------
@@ -402,7 +455,8 @@ async function correggi(estratto, nomeFile, tasto, ridisegna) {
       D.valida('movimenti', D.modifica(ora, cambi, Date.now()));
     }
     for (const { m, cambi } of lavori) {
-      await a.aggiorna('movimenti', m.id, cambi); // i valori di prima restano nella storia
+      // I valori di prima restano nella storia. Se non è più una ricarica, la sua commissione si annulla (F13).
+      await RI.aggiornaInsieme(a, m, cambi, null, s.conti);
       corretti++;
     }
     for (const x of annullare) {
@@ -542,9 +596,9 @@ function rigaControllo(r, ridisegna) {
         (m.origine === 'ricorrenza' ? ' (scadenza)' : ' (a mano)')),
       el('div', { class: 'riga-chip' },
         el('button', { type: 'button', class: 'chip' + (r.decisione === 'stesso' ? ' scelto' : ''), 'aria-pressed': String(r.decisione === 'stesso'),
-          onclick: () => { r.decisione = 'stesso'; r.spunta = false; r.scelta = valoreDa(r.proposta); ridisegna(); } }, 'È lo stesso'),
+          onclick: () => { r.decisione = 'stesso'; r.commissione = null; r.spunta = false; r.scelta = valoreDa(r.proposta); ridisegna(); } }, 'È lo stesso'),
         el('button', { type: 'button', class: 'chip' + (r.decisione === 'diversi' ? ' scelto' : ''), 'aria-pressed': String(r.decisione === 'diversi'),
-          onclick: () => { r.decisione = 'diversi'; r.spunta = true; ridisegna(); } }, 'Sono due diversi'))));
+          onclick: () => { r.decisione = 'diversi'; r.commissione = null; r.spunta = true; ridisegna(); } }, 'Sono due diversi'))));
   }
   if (r.scelta && r.scelta.startsWith('cat:') && r.scelta !== valoreDa(r.proposta) && r.proposta.tipo !== 'fondo' && r.spunta) {
     const testo = CI.testoRegola(r);
@@ -558,7 +612,7 @@ function rigaControllo(r, ridisegna) {
       el('input', { type: 'checkbox', checked: !!fondoDi(r), onchange: (e) => { r.scelta = e.target.checked ? valoreDa(r.proposta) : ''; ridisegna(); } }),
       ' Segnalo come versamento al fondo → ' + nomeFondo(r.proposta.fondo)));
   }
-  extra.push(parteFondo(r, ridisegna));
+  extra.push(parteFondo(r, ridisegna), parteCommissione(r, ridisegna));
   const mostraScelta = !(r.stato === 'simile' && r.decisione !== 'diversi');
   return el('li', { class: 'imp-riga' + (r.spunta ? '' : ' spenta') + (r.stato === 'simile' && r.decisione === 'stesso' ? ' collegata' : '') },
     el('label', { class: 'imp-sinistra' }, spunta, el('span', { class: 'imp-data' }, dataBreve(r.dataContabile))),
@@ -578,16 +632,21 @@ function aggiornaBarra(barra, estratto, ridisegna) {
   const ok = estratto.controllo.ok;
   const versamenti = righe.filter(daDecidere).length;
   const parole = righe.filter(problemaParola).length;
+  const commissioniSbagliate = righe.filter(problemaCommissione).length;
+  const commissioni = commissioniSbagliate ? 0 : righe.filter((r) => commissioneDa(r) > 0).length;
   let messaggio = null;
   if (!ok) messaggio = 'I saldi non tornano: per sicurezza non importo niente.';
   else if (mancano) messaggio = mancano === 1 ? '1 riga spuntata senza categoria.' : mancano + ' righe spuntate senza categoria.';
   else if (versamenti) messaggio = 'Versamento al fondo: scegli se è quello già inserito o un altro.';
   else if (parole) messaggio = 'Correggi la parola del fondo, o lasciala vuota.';
-  const testo = 'Importa ' + t.n + (t.n === 1 ? ' movimento' : ' movimenti') + (collega ? ' e collega ' + collega : '');
+  else if (commissioniSbagliate) messaggio = 'Correggi la commissione della ricarica, o scrivi 0.';
+  const cose = [t.n + (t.n === 1 ? ' movimento' : ' movimenti'), commissioni ? commissioni + (commissioni === 1 ? ' commissione' : ' commissioni') : null,
+    collega ? 'collega ' + collega : null].filter(Boolean);
+  const testo = 'Importa ' + (cose.length > 1 ? cose.slice(0, -1).join(', ') + ' e ' + cose[cose.length - 1] : cose[0]);
   riempi(barra, 
     el('p', { class: 'imp-totali' }, 'Uscite ', el('strong', { class: 'uscita' }, '−' + euro(t.dare)), ' · Entrate ', el('strong', { class: 'entrata' }, '+' + euro(t.avere))),
     messaggio ? el('p', { class: 'errore' }, messaggio) : null,
-    el('button', { type: 'button', class: 'pulsante primario grande largo', disabled: !ok || !!mancano || !!versamenti || !!parole || (t.n + collega === 0),
+    el('button', { type: 'button', class: 'pulsante primario grande largo', disabled: !ok || !!mancano || !!versamenti || !!parole || !!commissioniSbagliate || (t.n + collega === 0),
       onclick: (e) => importa(estratto, e.target, ridisegna) }, testo));
 }
 
@@ -597,7 +656,7 @@ async function importa(estratto, tasto, ridisegna) {
   tasto.disabled = true;
   tasto.textContent = 'Importo…';
   const a = ctx.archivio;
-  let creati = 0, collegati = 0, regoleNuove = 0, versati = 0, interrotto = true;
+  let creati = 0, collegati = 0, regoleNuove = 0, versati = 0, commissioni = 0, interrotto = true;
   try {
     // Riletti adesso: se nel frattempo qualcosa è entrato (altro dispositivo, doppio tocco), non si raddoppia.
     const presenti = new Set((await a.elenco('movimenti', { ancheAnnullati: true })).map((m) => m.impronta).filter(Boolean));
@@ -611,11 +670,18 @@ async function importa(estratto, tasto, ridisegna) {
     // Prima si controlla tutto, poi si scrive: un errore qui non lascia l'import a metà.
     const nuovi = daCreare.map((r) => ({ r, campi: CI.movimentoDa(r, sceltaDa(r), CONTO) }));
 
+    const commissione = new Map(daCreare.concat(daCollegare).map((r) => [r, commissioneDa(r)]));
+
     for (const { r, campi } of nuovi) {
       if (presenti.has(r.impronta)) continue;
       if (fondoDi(r)) {
         await RF.creaConVersamento(a, campi, CI.idDaImpronta(r.impronta), datiFondo(r));
         versati++;
+      } else if (RI.eRicarica(campi, s.conti)) {
+        // Id ricavato dall'impronta: dopo un'interruzione si ritrova la commissione già scritta.
+        const id = CI.idDaImpronta(r.impronta);
+        await RI.creaInsieme(a, campi, await a.leggi('movimenti', id) ? D.nuovoId() : id, commissione.get(r));
+        if (commissione.get(r)) commissioni++;
       } else await a.crea('movimenti', campi);
       presenti.add(r.impronta);
       r.stato = 'importato';
@@ -628,7 +694,14 @@ async function importa(estratto, tasto, ridisegna) {
       if (fondoDi(r)) {
         await RF.collegaVersamento(a, await a.leggi('movimenti', r.simile.id), datiFondo(r), cambi);
         versati++;
-      } else await a.aggiorna('movimenti', r.simile.id, cambi);
+      } else {
+        const ora = await a.leggi('movimenti', r.simile.id);
+        if (commissione.get(r) && !ora.annullato && RI.eRicarica(ora, s.conti)) {
+          await RI.assicura(a, ora, commissione.get(r));
+          commissioni++;
+        }
+        await a.aggiorna('movimenti', r.simile.id, cambi);
+      }
       presenti.add(r.impronta);
       r.stato = 'importato';
       collegati++;
@@ -651,7 +724,7 @@ async function importa(estratto, tasto, ridisegna) {
       giaRegole.add(testo);
       regoleNuove++;
     }
-    ctx.avvisa('Importati ' + creati + (creati === 1 ? ' movimento' : ' movimenti') + (collegati ? ', collegati ' + collegati : '') +
+    ctx.avvisa('Importati ' + creati + (creati === 1 ? ' movimento' : ' movimenti') + (commissioni ? ', ' + commissioni + (commissioni === 1 ? ' commissione' : ' commissioni') : '') + (collegati ? ', collegati ' + collegati : '') +
       (versati ? ', ' + versati + (versati === 1 ? ' versamento al fondo' : ' versamenti al fondo') : '') +
       (regoleNuove ? ', ' + regoleNuove + (regoleNuove === 1 ? ' regola nuova' : ' regole nuove') : '') + '.');
     chiudiPannello();
@@ -660,7 +733,7 @@ async function importa(estratto, tasto, ridisegna) {
     ridisegna();
   } finally {
     if (versati) { ctx.segnalaCambio('fondi'); ctx.segnalaCambio('versamenti-fondo'); }
-    if (creati || collegati) ctx.segnalaCambio('movimenti');
+    if (creati || collegati || commissioni) ctx.segnalaCambio('movimenti');
     if (regoleNuove) ctx.segnalaCambio(RACCOLTA_REGOLE);
     await ricarica();
   }

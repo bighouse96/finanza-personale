@@ -2,8 +2,10 @@
 // Contratto delle sezioni: sessioni/dati.md («Sezioni»). Dati propri: sessioni/dati-scadenze.md.
 // I movimenti ricorrenti non si segnano mai da soli: restano in «Da segnare» finché non li confermi.
 import './calcoli-scadenze.js';
+import './calcoli-ricarica.js'; // commissione della ricarica (F13)
 
 const S = window.CalcoliScadenze;
+const RI = window.CalcoliRicarica;
 const CHIAVE_BOZZA = 'fp-bozza-ricorrenza';
 const FINESTRA = 30; // giorni di «In arrivo» prima di «Mostra tutto» e dell'avviso della prepagata
 
@@ -195,11 +197,12 @@ function disegna() {
 
 /** Avviso «ricarica»: x viene da S.prepagateScoperte. Sparisce quando il saldo basta. */
 function avvisoPrepagata(x) {
-  const cifra = el('strong', {}, euro(x.manca));
+  const cifra = el('strong', {}, euro(RI.daRicaricare(x.manca))); // con la commissione (F13)
   return el('section', { class: 'scheda scad-ricarica' + (x.tra <= S.PREAVVISO ? ' vicina' : ''), 'aria-label': 'Ricarica ' + x.conto.nome },
     el('h3', {}, x.conto.nome + ': ', x.tra === 0 ? 'ricarica subito almeno ' : 'entro il ' + dataBreve(x.data) + ' ricarica almeno ', cifra),
+    el('p', {}, 'Compreso ' + euro(RI.COMMISSIONE) + ' di commissione: sulla carta arrivano ' + euro(x.manca) + '.'),
     el('p', {}, 'Saldo usato: ' + euro(x.saldo) + '. ' + (x.saldo < 0 ? 'Il primo da coprire è ' : 'Il primo che non ci sta è ') + x.voce.nome + ' (' + euro(x.voce.importo) + ').'),
-    x.mancaFino > x.manca ? el('p', {}, 'Per coprire tutto fino al ' + dataBreve(x.fino) + ': ', el('strong', {}, euro(x.mancaFino)), '.') : null,
+    x.mancaFino > x.manca ? el('p', {}, 'Per coprire tutto fino al ' + dataBreve(x.fino) + ' con una ricarica sola: ', el('strong', {}, euro(RI.daRicaricare(x.mancaFino))), '.') : null,
     el('p', { class: 'scad-ricarica-nota' }, 'Il conto usa i movimenti segnati nell\'app. La notifica si basa sul saldo dell\'ultima apertura.'));
 }
 

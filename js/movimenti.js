@@ -4,8 +4,10 @@
 // Casella «Detraibile 730» (F6): regole in js/calcoli-detrazioni.js, dati in sessioni/dati-detrazioni.md.
 import './calcoli-detrazioni.js';
 import './calcoli-risparmi.js'; // collegamento con il versamento al fondo (F10)
+import './calcoli-ricarica.js'; // commissione della ricarica prepagata (F13)
 const CD = window.CalcoliDetrazioni;
 const RF = window.CalcoliRisparmi;
+const RI = window.CalcoliRicarica;
 
 const CHIAVE_BOZZA = 'fp-bozza-movimento';
 const MAX_RIGHE = 300;
@@ -40,6 +42,8 @@ const contiVivi = () => s.conti.filter((c) => !c.annullato).sort(perOrdine);
 const conto = (id) => s.conti.find((c) => c.id === id);
 const categoria = (id) => s.categorie.find((c) => c.id === id);
 const nomeConto = (id) => (conto(id) || {}).nome || 'conto sconosciuto';
+/** Movimenti su cui basare le proposte: le commissioni nascono da sole e non dicono niente sulle abitudini. */
+const scelti = () => s.movimenti.filter((m) => !m.ricarica);
 function nomi() {
   const n = { conti: {}, categorie: {} };
   s.conti.forEach((c) => { n.conti[c.id] = c.nome; });
@@ -281,7 +285,12 @@ function apriForm(preset) {
     ripresa = !!(b && (b.importo || b.nota || b.categoria));
     f = ripresa ? b : { tipo: 'uscita', importo: '', categoria: null, conto: null, contoA: null, tramite: null, data: C.dataLocale(), nota: '' };
   }
-  if (!f.conto || !conto(f.conto)) f.conto = C.contoProposto(s.movimenti, s.conti, f.tipo);
+  if (!f.conto || !conto(f.conto)) f.conto = C.contoProposto(scelti(), s.conti, f.tipo);
+  // Commissione della ricarica (F13): null = quella proposta, finché l'utente non la scrive.
+  const commissioneOra = voce ? RI.commissioneDi(voce.id, s.movimenti) : null;
+  if (voce) f.commissione = D.scriviImporto(commissioneOra && !commissioneOra.annullato ? commissioneOra.importo : 0);
+  const eRicarica = () => RI.eRicarica(f, s.conti);
+  const testoCommissione = () => (f.commissione != null ? f.commissione : D.scriviImporto(RI.proposta(f, s.conti)));
   let confermaInsolito = false;
   let nuovaCategoria = false;
   const detraibileAdatto = () => f.tipo === 'uscita' && CD.categoriaAdatta(categoria(f.categoria));
@@ -290,12 +299,17 @@ function apriForm(preset) {
 
   // Campi che non si ridisegnano (per non perdere il cursore)
   const importo = el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', class: 'campo-importo', placeholder: 'Importo', 'aria-label': 'Importo in euro', value: f.importo,
-    oninput: () => { f.importo = importo.value; erroreImporto.hidden = true; confermaInsolito = false; salvaBozza(); aggiornaTasto(); } });
+    oninput: () => { f.importo = importo.value; erroreImporto.hidden = true; confermaInsolito = false; salvaBozza(); aggiornaArrivo(); aggiornaTasto(); } });
   const erroreImporto = el('p', { class: 'errore', hidden: true });
   const nota = el('input', { type: 'text', autocomplete: 'off', placeholder: 'Nota (facoltativa)', 'aria-label': 'Nota', value: f.nota, enterkeyhint: 'done',
     oninput: () => { f.nota = nota.value; salvaBozza(); } });
   const dataScelta = el('input', { type: 'date', value: f.data, 'aria-label': 'Data', class: 'campo-data',
     onchange: () => { if (dataScelta.value) { f.data = dataScelta.value; salvaBozza(); disegnaParti(); } } });
+
+  const commissione = el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', class: 'campo-importo-piccolo', 'aria-label': 'Commissione in euro',
+    oninput: () => { f.commissione = commissione.value; messaggio.hidden = true; salvaBozza(); aggiornaArrivo(); } });
+  const arrivo = el('p', { class: 'tenue piccolo' });
+  const parteCommissione = el('div', { hidden: true }, el('div', { class: 'riga-saldo' }, el('label', {}, 'Commissione'), commissione), arrivo);
 
   // Parti che si ridisegnano
   const tipi = el('div', { class: 'segmenti', role: 'group', 'aria-label': 'Tipo' });
@@ -310,12 +324,29 @@ function apriForm(preset) {
     return el('button', Object.assign({ type: 'button', class: 'chip' + (scelto ? ' scelto' : ''), 'aria-pressed': String(!!scelto), onclick: azione }, extra || {}), testo);
   }
 
+  /** Sotto la commissione: quanto arriva sulla carta, o cosa non va. */
+  function aggiornaArrivo() {
+    let c = 0;
+    try { c = D.leggiImporto(f.importo); } catch (e) { /* si mostra al salvataggio */ }
+    try {
+      const k = RI.leggiTesto(testoCommissione(), c, D.leggiImporto);
+      arrivo.className = 'tenue piccolo';
+      arrivo.textContent = (c ? 'Sulla carta arrivano ' + euro(c - k) + '. ' : '') + 'Scrivi 0 se non c\'è.';
+    } catch (e) {
+      arrivo.className = 'errore piccolo';
+      arrivo.textContent = e.message;
+    }
+  }
+
   function disegnaParti() {
+    parteCommissione.hidden = !eRicarica();
+    if (commissione.value !== testoCommissione()) commissione.value = testoCommissione();
+    aggiornaArrivo();
     tipi.replaceChildren(...[['uscita', 'Uscita'], ['entrata', 'Entrata'], ['giroconto', 'Giroconto']].map(([t, n]) =>
       chip(n, f.tipo === t, () => {
         if (f.tipo === t) return;
         f.tipo = t;
-        if (!voce && !f.contoScelto) f.conto = C.contoProposto(s.movimenti, s.conti, t);
+        if (!voce && !f.contoScelto) f.conto = C.contoProposto(scelti(), s.conti, t);
         if (t === 'giroconto') { f.categoria = null; f.tramite = null; }
         else {
           f.contoA = null;
@@ -338,7 +369,7 @@ function apriForm(preset) {
 
     // Conti
     const vivi = contiVivi();
-    const proposto = C.contoProposto(s.movimenti, s.conti, f.tipo);
+    const proposto = C.contoProposto(scelti(), s.conti, f.tipo);
     const righeConti = (titolo, chiave, escluso) => [
       el('h3', { class: 'etichetta' }, titolo),
       el('div', { class: 'riga-chip' }, vivi.map((c) => chip(c.nome, f[chiave] === c.id,
@@ -436,7 +467,12 @@ function apriForm(preset) {
     if (f.tipo !== 'giroconto' && !f.categoria) return manca('Scegli la categoria.');
     if (!f.conto) return manca('Scegli il conto.');
     if (f.tipo === 'giroconto' && (!f.contoA || f.contoA === f.conto)) return manca('Scegli due conti diversi.');
-    if (f.tipo === 'uscita' && !confermaInsolito && (!voce || voce.importo !== c) && C.importoInsolito(c, s.movimenti)) {
+    if (voce && voce.ricarica && (f.tipo !== 'uscita' || f.conto !== voce.conto)) return manca('È la commissione di una ricarica: tipo e conto non si cambiano. Se non serve, annullala.');
+    let centCommissione = 0;
+    if (eRicarica()) {
+      try { centCommissione = RI.leggiTesto(testoCommissione(), c, D.leggiImporto); } catch (e) { commissione.focus(); return manca(e.message); }
+    }
+    if (f.tipo === 'uscita' && !confermaInsolito && (!voce || voce.importo !== c) && C.importoInsolito(c, scelti())) {
       confermaInsolito = true;
       manca('Importo alto: ' + euro(c) + '. Controlla e tocca di nuovo per confermare.');
       aggiornaTasto();
@@ -454,24 +490,36 @@ function apriForm(preset) {
     if (detraibile || (voce && voce.detraibile != null)) campi.detraibile = detraibile;
     tasto.disabled = true;
     try {
-      let v;
+      let v, k = null;
       if (voce && voce.versamentoFondo) {
         const r = await RF.aggiornaInsieme(ctx.archivio, voce, campi);
         v = r.movimento;
         if (r.versamento) ctx.segnalaCambio('versamenti-fondo');
+      } else if (voce && (eRicarica() || commissioneOra)) {
+        const r = await RI.aggiornaInsieme(ctx.archivio, voce, campi, centCommissione, s.conti);
+        v = r.ricarica;
+        k = r.commissione;
       } else if (voce) v = await ctx.archivio.aggiorna('movimenti', voce.id, campi);
       else {
         Object.keys(campi).forEach((k) => { if (campi[k] == null) delete campi[k]; });
-        v = await ctx.archivio.crea('movimenti', campi);
+        if (centCommissione) {
+          const r = await RI.creaInsieme(ctx.archivio, campi, D.nuovoId(), centCommissione);
+          v = r.ricarica;
+          k = r.commissione;
+        } else v = await ctx.archivio.crea('movimenti', campi);
         localStorage.removeItem(CHIAVE_BOZZA);
       }
       metti(s.movimenti, v);
+      if (k) metti(s.movimenti, k);
       chiudiPannello();
       aggiornaSaldi();
       aggiornaElenco();
       ctx.segnalaCambio('movimenti');
       const fr = frase(v);
-      ctx.avvisa((voce ? (v === voce ? 'Nessuna modifica' : 'Modificato') : 'Salvato') + ': ' + segno(v) + D.scriviImporto(v.importo) + ' € · ' + fr.titolo);
+      const eraViva = commissioneOra && !commissioneOra.annullato;
+      const cambiata = k && (!commissioneOra || k.modificato !== commissioneOra.modificato);
+      const diCommissione = !cambiata ? '' : k.annullato ? (eraViva ? ' · commissione annullata' : '') : ' · commissione ' + euro(k.importo);
+      ctx.avvisa((voce ? (v === voce && !cambiata ? 'Nessuna modifica' : 'Modificato') : 'Salvato') + ': ' + segno(v) + D.scriviImporto(v.importo) + ' € · ' + fr.titolo + diCommissione);
     } catch (e) {
       tasto.disabled = false;
       manca('Non salvato: ' + e.message);
@@ -488,6 +536,7 @@ function apriForm(preset) {
       importo, erroreImporto,
       parteCategorie,
       parteConti,
+      parteCommissione,
       parteDetraibile,
       el('h3', { class: 'etichetta' }, 'Data'), parteData,
       nota,
@@ -503,6 +552,10 @@ function apriDettaglio(id) {
   if (!m) return;
   const f = frase(m);
   const c = conto(m.conto);
+  // F13: la ricarica mostra la sua commissione e viceversa.
+  const commissione = RI.commissioneDi(m.id, s.movimenti);
+  const madre = m.ricarica ? s.movimenti.find((x) => x.id === m.ricarica) : null;
+  const collegato = commissione || madre;
   const righe = [
     ['Data', C.valoreLeggibile('data', m.data)],
     m.tipo === 'giroconto' ? ['Da', nomeConto(m.conto)] : ['Conto', nomeConto(m.conto)],
@@ -510,13 +563,15 @@ function apriDettaglio(id) {
     m.tramite ? ['Tramite', C.valoreLeggibile('tramite', m.tramite)] : null,
     m.nota ? ['Nota', m.nota] : null,
     CD.tipo(m.detraibile) ? ['Detraibile 730', CD.tipo(m.detraibile).nome] : null,
+    commissione ? ['Commissione', commissione.annullato ? 'annullata' : euro(commissione.importo) + ' · sulla carta arrivano ' + euro(m.importo - commissione.importo)] : null,
+    madre ? ['Ricarica', euro(madre.importo) + ' del ' + C.valoreLeggibile('data', madre.data) + (madre.annullato ? ' (annullata)' : '')] : null,
     m.versamentoFondo ? ['Fondo', 'collegato al versamento: nel Riepilogo è «Investito»'] : null,
   ].filter(Boolean);
   const contantiDetraibile = m.tipo === 'uscita' && CD.contantiDaAvvisare(m.detraibile, c);
   const primaDelSaldo = c && m.data < c.dataSaldoIniziale;
   // Il collegamento al fondo si racconta a parole, senza l'id del versamento.
   const storia = C.descriviStoria(m, nomi()).map((r) => ({ ...r, cambi: r.cambi.map((c) => (!c.startsWith('versamentoFondo ') ? c : c.endsWith('→ —') ? 'scollegato dal fondo' : 'collegato al fondo')) }));
-  const collegabile = !m.annullato && m.tipo === 'uscita' && !m.spesaCoppia && !m.pareggioCoppia;
+  const collegabile = !m.annullato && m.tipo === 'uscita' && !m.spesaCoppia && !m.pareggioCoppia && !m.ricarica;
   const NOMI_STORIA = { creato: 'creato', modifica: 'modificato', annulla: 'annullato', ripristina: 'ripristinato', 'ripristino-copia': 'dalla copia' };
 
   apriPannello('Movimento',
@@ -534,7 +589,8 @@ function apriDettaglio(id) {
           el('button', { type: 'button', class: 'pulsante pericolo', onclick: () => cambiaAnnullato(m, true) }, 'Annulla movimento')],
       m.annullato ? null : m.versamentoFondo
         ? el('button', { type: 'button', class: 'pulsante', onclick: () => scollega(m) }, 'Scollega dal fondo')
-        : collegabile ? el('button', { type: 'button', class: 'pulsante', onclick: () => apriCollega(m) }, 'Collega al fondo') : null),
+        : collegabile ? el('button', { type: 'button', class: 'pulsante', onclick: () => apriCollega(m) }, 'Collega al fondo') : null,
+      collegato ? el('button', { type: 'button', class: 'pulsante', onclick: () => apriDettaglio(collegato.id) }, madre ? 'Vedi la ricarica' : 'Vedi la commissione') : null),
     el('div', { class: 'scheda' },
       el('h3', { class: 'etichetta' }, 'Storia'),
       el('ul', { class: 'storia' }, storia.map((r) => el('li', {},
@@ -597,20 +653,31 @@ async function scollega(m) {
 }
 
 async function cambiaAnnullato(m, annulla) {
+  const commissione = RI.commissioneDi(m.id, s.movimenti);
   if (annulla) {
     const ok = await ctx.chiedi('Annullare il movimento?',
-      segno(m) + euro(m.importo) + ' · ' + frase(m).titolo + '. Non conterà più nei saldi' + (m.versamentoFondo ? ' e si annulla anche il versamento collegato nel fondo' : '') + ', ma resta tra gli annullati e si può ripristinare.',
+      segno(m) + euro(m.importo) + ' · ' + frase(m).titolo + '. Non conterà più nei saldi' + (m.versamentoFondo ? ' e si annulla anche il versamento collegato nel fondo' : '') + (commissione && !commissione.annullato ? ' e si annulla anche la commissione di ' + euro(commissione.importo) : '') + ', ma resta tra gli annullati e si può ripristinare.' + (m.ricarica ? ' La ricarica resta com\'è.' : ''),
       'Sì, annulla', 'No');
     if (!ok) return;
   }
   try {
-    const r = await RF.cambiaInsieme(ctx.archivio, 'movimenti', m, annulla);
-    metti(s.movimenti, r.voce);
-    if (r.altra) ctx.segnalaCambio(r.altra.raccolta);
+    let conCommissione = false;
+    if (commissione) {
+      const r = await RI.cambiaInsieme(ctx.archivio, m, annulla);
+      metti(s.movimenti, r.ricarica);
+      if (r.commissione) { metti(s.movimenti, r.commissione); conCommissione = true; }
+    } else if (m.ricarica && !annulla) {
+      metti(s.movimenti, await RI.ripristinaCommissione(ctx.archivio, m, s.conti));
+    } else {
+      const r = await RF.cambiaInsieme(ctx.archivio, 'movimenti', m, annulla);
+      metti(s.movimenti, r.voce);
+      if (r.altra) ctx.segnalaCambio(r.altra.raccolta);
+    }
     aggiornaSaldi();
     aggiornaElenco();
     ctx.segnalaCambio('movimenti');
-    ctx.avvisa(annulla ? 'Movimento annullato. Lo trovi spuntando «annullati».' : 'Movimento ripristinato.');
+    const cosa = conCommissione ? 'Ricarica e commissione ' : 'Movimento ';
+    ctx.avvisa(cosa + (annulla ? (conCommissione ? 'annullate. Le trovi' : 'annullato. Lo trovi') + ' spuntando «annullati».' : conCommissione ? 'ripristinate.' : 'ripristinato.'));
     apriDettaglio(m.id);
   } catch (e) {
     ctx.avvisa('Non riuscito: ' + e.message, true);

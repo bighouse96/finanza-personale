@@ -231,7 +231,7 @@ async function allineaMovimento(idAttuale, vuole, campi, cambiati) {
 function parteMovimento(f, tipo, conCategorie, ridisegna) {
   const vivi = contiVivi();
   if (!vivi.length) return [el('p', { class: 'tenue piccolo' }, 'Per segnarla anche nei tuoi movimenti crea prima i conti nella sezione Movimenti.')];
-  const proposto = C.contoProposto(s.movimenti, s.conti, tipo);
+  const proposto = C.contoProposto(s.movimenti.filter((m) => !m.ricarica), s.conti, tipo); // senza le commissioni delle ricariche (F13)
   const parti = [
     el('label', { class: 'spunta coppia-spunta' },
       el('input', { type: 'checkbox', checked: f.segna, onchange: (ev) => { f.segna = ev.target.checked; ridisegna(); } }),
