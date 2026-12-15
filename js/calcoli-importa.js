@@ -12,6 +12,10 @@
   var TOLLERANZA_Y = 2.5;     // pezzi con y così vicine stanno sulla stessa riga
   var MARGINE_DESCR = 6;      // un pezzo che inizia poco prima di DESCRIZIONE è ancora descrizione
   var SALTO_MAX = 30;         // una riga senza data più lontana di così non continua quella sopra
+  // Lista: data e importo sono centrati in verticale nella cella (misure dalla lista vera, in punti).
+  var CENTRO_CELLA = -1.25;   // centro della descrizione rispetto alla riga dell'importo
+  var TOLLERANZA_CENTRO = 2.2; // una riga in più o in meno sposta il centro di 4,7: così non ci si confonde
+  var PASSO_RIGHE = 9.4;      // tra due righe della stessa descrizione
   var GIORNI_SIMILI = 3;      // «già segnato?»: stessa cifra entro ±3 giorni
 
   var RE_DATA = /^(\d{2})\/(\d{2})\/(\d{2}|\d{4})$/;
@@ -61,7 +65,7 @@
 
   /**
    * Divide i pezzi che contengono più parole («04/11/26 04/11/26») stimando la x di ogni parola,
-   * poi li raggruppa in righe dall'alto in basso. Ogni riga: { pagina, y, celle: [{ t, x, w }] } in ordine di x.
+   * poi li raggruppa in righe dall'alto in basso. Ogni riga: { pagina, y, celle: [{ t, x, w, y }] } in ordine di x.
    */
   function righeDaPagine(pagine) {
     var righe = [];
@@ -84,7 +88,7 @@
           corrente = { pagina: np + 1, y: c.y, celle: [] };
           righe.push(corrente);
         }
-        corrente.celle.push({ t: c.t, x: c.x, w: c.w });
+        corrente.celle.push({ t: c.t, x: c.x, w: c.w, y: c.y });
       });
       righe.forEach(function (r) { if (r.pagina === np + 1) r.celle.sort(function (a, b) { return a.x - b.x; }); });
     });
@@ -245,22 +249,78 @@
   }
 
   /**
+   * Dà a ogni movimento le sue righe di descrizione, in un tratto di tabella letto dall'alto in basso.
+   * testi: [{ y, testo }], movimenti: [{ y, riga }]. Le righe si dividono in gruppi di fila, uno per movimento,
+   * e ogni gruppo deve stare centrato sul proprio importo. «La riga va all'importo più vicino» non basta:
+   * l'ultima riga di una descrizione di tre sta più vicina all'importo sotto, se quello ha una riga sola.
+   * Scrive riga.descrizione e restituisce null solo se la divisione possibile è una; altrimenti il problema.
+   */
+  function assegna(testi, movimenti) {
+    var nT = testi.length, nM = movimenti.length;
+    var modi = {}, arrivo = 0; // arrivo = quanti movimenti si riescono a sistemare dall'alto
+    // In quanti modi si sistemano i movimenti da m in poi con le righe da t in poi (2 = più di uno).
+    function conta(m, t) {
+      if (m > arrivo) arrivo = m;
+      if (m === nM) return { n: t === nT ? 1 : 0 };
+      var chiave = m + ',' + t;
+      if (modi[chiave]) return modi[chiave];
+      var esito = { n: 0, fine: null };
+      for (var f = t; f < nT; f++) {
+        var scarto = (testi[t].y + testi[f].y) / 2 - movimenti[m].y - CENTRO_CELLA;
+        if (scarto < -TOLLERANZA_CENTRO) break; // aggiungendo righe il centro scende soltanto
+        if (scarto > TOLLERANZA_CENTRO) continue;
+        var resto = conta(m + 1, f + 1).n;
+        if (resto) { esito.n = Math.min(2, esito.n + resto); esito.fine = f + 1; }
+      }
+      return (modi[chiave] = esito);
+    }
+    var quanti = conta(0, 0).n;
+    if (quanti === 1) {
+      for (var m = 0, t = 0; m < nM; m++) {
+        var fine = modi[m + ',' + t].fine;
+        movimenti[m].riga.descrizione = spazi(testi.slice(t, fine).map(function (x) { return x.testo; }).join(' '));
+        t = fine;
+      }
+      return null;
+    }
+    if (!nM) return 'c\'è una descrizione senza importo («' + testi[0].testo.slice(0, 40) + '»).';
+    var dove = movimenti[quanti ? 0 : Math.min(arrivo, nM - 1)];
+    var nome = 'movimento del ' + dove.riga.dataContabile.split('-').reverse().join('/') + ' di ' + (dove.riga.segno === 'dare' ? '−' : '') +
+      Math.floor(dove.riga.importo / 100) + ',' + due(dove.riga.importo % 100) + ' €';
+    var vicino = testi.some(function (x) { return Math.abs(x.y - dove.y - CENTRO_CELLA) <= PASSO_RIGHE / 2 + TOLLERANZA_CENTRO; });
+    return vicino ? 'non so con certezza quali righe di descrizione sono del ' + nome + ', o di quelli vicini.' : nome + ' senza descrizione.';
+  }
+
+  /**
    * Legge la lista «Movimenti»: stesso risultato di leggiEstratto (righe dalla più vecchia alla più recente).
    * Nella lista l'importo ha il segno (meno = uscita), la prima riga è il saldo finale e l'ultima l'iniziale.
+   * Le descrizioni si assegnano con `assegna` a ogni tratto di tabella (tra un saldo, un bordo di pagina e l'altro).
+   * opzioni.vecchia: la lettura sbagliata fino alla 0.8.1 (ogni riga senza importo continua il movimento sopra);
+   * serve solo a ritrovare i movimenti già importati male, mai a importare.
    */
-  function leggiLista(pagine) {
+  function leggiLista(pagine, opzioni) {
+    var vecchia = !!(opzioni && opzioni.vecchia);
     var righe = righeDaPagine(pagine);
     var esito = { formato: 'lista', righe: [], saldoIniziale: null, saldoFinale: null, dataIniziale: null, dataFinale: null, controllo: null, problemi: [] };
     var colonne = null, paginaColonne = 0, ultima = null, yUltima = null, finito = false;
+    var tratto = { testi: [], movimenti: [] };
+    var chiudiTratto = function () {
+      var t = tratto;
+      tratto = { testi: [], movimenti: [] };
+      if (vecchia || (!t.testi.length && !t.movimenti.length)) return;
+      var problema = assegna(t.testi, t.movimenti);
+      if (problema) esito.problemi.push('Pagina ' + (t.testi[0] || t.movimenti[0]).pagina + ': ' + problema);
+    };
 
     for (var i = 0; i < righe.length && !finito; i++) {
       var r = righe[i];
+      if (r.pagina !== paginaColonne) chiudiTratto();
       var cols = intestazioneLista(righe, i);
-      if (cols) { colonne = cols; paginaColonne = r.pagina; yUltima = righe[cols.fine].y; i = cols.fine; continue; }
+      if (cols) { chiudiTratto(); colonne = cols; paginaColonne = r.pagina; yUltima = righe[cols.fine].y; i = cols.fine; continue; }
       if (!colonne || r.pagina !== paginaColonne) continue;
       var tutto = spazi(r.celle.map(function (c) { return c.t; }).join(' '));
       // Piè di pagina («Stampa da Relax Banking per il contratto: …», «Pagina N di M»): mai letto, mai salvato.
-      if (RE_PIEDE.test(tutto)) { colonne = null; continue; }
+      if (RE_PIEDE.test(tutto)) { chiudiTratto(); colonne = null; continue; }
 
       var sinistra = [], descr = [];
       r.celle.forEach(function (c) { (c.x >= colonne.descrizione - MARGINE_DESCR ? descr : sinistra).push(c); });
@@ -281,7 +341,11 @@
       var saldo = date.length <= 1 ? /^SALDO\s+(INIZIALE|FINALE)(?:\s+AL\s+(\d{2}\/\d{2}\/\d{4}))?/i.exec(spazi(altro.join(' ') + ' ' + testo)) : null;
 
       if (!saldo && date.length === 0 && importi.length === 0) {
-        if (ultima && !altro.length && testo && yUltima - r.y <= SALTO_MAX) {
+        var vicina = !altro.length && testo && yUltima - r.y <= SALTO_MAX;
+        if (!vecchia) {
+          if (vicina) { tratto.testi.push({ pagina: r.pagina, y: descr[0].y, testo: testo }); yUltima = r.y; }
+          else { chiudiTratto(); colonne = null; } // fine della tabella su questa pagina
+        } else if (ultima && vicina) {
           ultima.descrizione = spazi(ultima.descrizione + ' ' + testo);
           yUltima = r.y;
         } else if (ultima) {
@@ -297,6 +361,7 @@
         continue;
       }
       if (saldo) {
+        chiudiTratto();
         var quando = saldo[2] ? leggiData(saldo[2]) : (date[0] || null);
         if (saldo[1].toUpperCase() === 'FINALE') {
           esito.saldoFinale = importi[0]; esito.dataFinale = quando;
@@ -316,13 +381,19 @@
         ultima = null;
         continue;
       }
-      ultima = { dataContabile: date[0], valuta: date[1] || date[0], segno: importi[0] < 0 ? 'dare' : 'avere', importo: Math.abs(importi[0]), descrizione: testo };
+      ultima = { dataContabile: date[0], valuta: date[1] || date[0], segno: importi[0] < 0 ? 'dare' : 'avere', importo: Math.abs(importi[0]), descrizione: vecchia ? testo : '' };
       esito.righe.push(ultima);
+      if (testo) tratto.testi.push({ pagina: r.pagina, y: descr[0].y, testo: testo });
+      tratto.movimenti.push({ pagina: r.pagina, y: sinistra[0].y, riga: ultima });
     }
+    chiudiTratto();
 
     esito.righe.reverse(); // la lista va dal più recente al più vecchio
     esito.righe.forEach(function (x, n) { x.n = n + 1; });
     rifinisci(esito.righe);
+    if (!vecchia && !esito.problemi.length) esito.righe.forEach(function (x) {
+      if (!x.descrizione) esito.problemi.push('Movimento del ' + x.dataContabile.split('-').reverse().join('/') + ': descrizione vuota.');
+    });
     if (esito.saldoFinale == null) esito.problemi.push('Non trovo il «Saldo finale»: è la lista Movimenti di RelaxBanking?');
     if (esito.saldoIniziale == null) esito.problemi.push('Non trovo il «Saldo iniziale» in fondo alla lista.');
     return controlla(esito);
@@ -341,9 +412,9 @@
   }
 
   /** Legge il PDF nel formato che riconosce; se non lo riconosce, nessuna riga e un messaggio chiaro. */
-  function leggi(pagine) {
+  function leggi(pagine, opzioni) {
     var formato = riconosci(pagine);
-    if (formato === 'lista') return leggiLista(pagine);
+    if (formato === 'lista') return leggiLista(pagine, opzioni);
     if (formato === 'estratto') return leggiEstratto(pagine);
     return {
       formato: null, righe: [], saldoIniziale: null, saldoFinale: null, dataIniziale: null, dataFinale: null,
@@ -515,6 +586,8 @@
    * Stato di ogni riga rispetto ai movimenti dell'archivio (annullati compresi):
    *  'importato' (stessa impronta già salvata: riga.giaIn = movimento),
    *  'simile' (stesso verso e importo, entro ±3 giorni, segnato a mano: riga.simile = movimento),
+   *  'correggere' (già importato con la descrizione sbagliata, F12: riga.daCorreggere = movimento),
+   *  'incerto' (forse già importato con la descrizione sbagliata: riga.candidati = movimenti, sceglie l'utente),
    *  'prima' (prima del saldo iniziale del conto), 'nuovo'.
    * Un movimento si abbina al più a una riga, scegliendo la più vicina di data.
    */
@@ -526,10 +599,9 @@
     var liberi = (movimenti || []).filter(function (m) { return !m.annullato && !m.impronta && verso(m, idConto); });
     var usati = {};
 
+    ritrova(righe || [], movimenti || [], perImpronta);
     (righe || []).forEach(function (r) {
-      r.giaIn = null; r.simile = null;
-      var gia = perImpronta[r.impronta];
-      if (gia) { r.stato = 'importato'; r.giaIn = gia; return; }
+      if (r.stato) return;
       var migliore = null, distanza = Infinity;
       liberi.forEach(function (m) {
         if (usati[m.id] || m.importo !== r.importo || verso(m, idConto) !== r.segno) return;
@@ -541,6 +613,142 @@
       r.stato = o.dataSaldoIniziale && r.dataContabile < o.dataSaldoIniziale ? 'prima' : 'nuovo';
     });
     return righe;
+  }
+
+  // ---------- Recupero delle descrizioni sbagliate (F12) ----------
+
+  /**
+   * Aggiunge a ogni riga come la leggeva l'app fino alla 0.8.1: riga.improntaVecchia e riga.descrizioneVecchia.
+   * Importi e date sono gli stessi, quindi le righe si corrispondono una a una.
+   */
+  function conLetturaVecchia(estratto, pagine) {
+    if (estratto.formato !== 'lista') return estratto;
+    var v = impronte(leggiLista(pagine, { vecchia: true }).righe);
+    if (v.length !== estratto.righe.length) return estratto;
+    estratto.righe.forEach(function (r, i) { r.improntaVecchia = v[i].impronta; r.descrizioneVecchia = v[i].descrizione; });
+    return estratto;
+  }
+
+  /** "data|verso|importo" di un'impronta: la parte che la lettura sbagliata non ha toccato. */
+  function inizioImpronta(impronta) { return String(impronta).split('|').slice(0, 3).join('|'); }
+
+  /** Vero se la descrizione vecchia contiene la fine di quella giusta (la lettura sbagliata perdeva solo l'inizio). */
+  function stessaFine(giusta, vecchia) {
+    var g = normalizzaDescrizione(giusta);
+    return g.length >= 8 && normalizzaDescrizione(vecchia).indexOf(g.slice(-Math.min(g.length, 12))) >= 0;
+  }
+
+  /**
+   * Primo passo di `confronta`: riconosce le righe già importate, con l'impronta giusta o con quella vecchia.
+   * Nell'ordine: impronta giusta; impronta della lettura vecchia; stessi data, verso e importo, certo solo se
+   * restano una riga e un movimento e il testo lo conferma, altrimenti 'incerto'. Un movimento vale per una riga.
+   * riga.nuovaCerta: l'utente ha già risposto che non è nessuno dei candidati.
+   */
+  function ritrova(righe, movimenti, perImpronta) {
+    var presi = {};
+    var trovato = function (r, m, giusto) {
+      presi[m.id] = true;
+      if (giusto || m.annullato) { r.stato = 'importato'; r.giaIn = m; } // annullato: non rientra e non si tocca
+      else { r.stato = 'correggere'; r.daCorreggere = m; }
+    };
+    righe.forEach(function (r) {
+      r.stato = null; r.giaIn = null; r.simile = null; r.daCorreggere = null; r.candidati = null;
+      var m = perImpronta[r.impronta];
+      if (m) trovato(r, m, true);
+    });
+    righe.forEach(function (r) {
+      var m = !r.stato && r.improntaVecchia ? perImpronta[r.improntaVecchia] : null;
+      if (m && !presi[m.id]) trovato(r, m, false);
+    });
+    var restano = {};
+    righe.forEach(function (r) {
+      if (r.stato || r.nuovaCerta) return;
+      var k = inizioImpronta(r.impronta);
+      (restano[k] = restano[k] || []).push(r);
+    });
+    Object.keys(restano).forEach(function (k) {
+      var candidati = movimenti.filter(function (m) { return m.impronta && !presi[m.id] && inizioImpronta(m.impronta) === k; });
+      if (!candidati.length) return;
+      if (restano[k].length === 1 && candidati.length === 1 && stessaFine(restano[k][0].descrizione, candidati[0].descrizioneBanca)) {
+        trovato(restano[k][0], candidati[0], false);
+        return;
+      }
+      restano[k].forEach(function (r) { r.stato = 'incerto'; r.candidati = candidati; });
+    });
+  }
+
+  /** Vero se il campo è stato modificato dopo la creazione (è nella storia). */
+  function toccato(m, campo) {
+    return (m.storia || []).some(function (h) { return h && h.prima && Object.prototype.hasOwnProperty.call(h.prima, campo); });
+  }
+
+  /**
+   * Cosa cambierebbe su un movimento già importato male. Non scrive niente:
+   *  cambi: campi da aggiornare sempre (impronta, descrizioneBanca, dataOperazione);
+   *  nota: { modo: 'uguale'|'auto'|'mano', prima, dopo, cambi } ('mano' = scritta dall'utente: resta, salvo sua scelta);
+   *  scelta: { modo, prima, dopo, cambi } per tipo, categoria e conto del giroconto; prima/dopo = { tipo, categoria, contoA }:
+   *    'uguale'  niente da cambiare;
+   *    'auto'    quella di prima veniva dalla descrizione sbagliata: si propone la nuova;
+   *    'chiedi'  l'ha scelta l'utente, o è nel 730, o manca una proposta: decide lui;
+   *    'ferma'   il movimento è collegato a fondo o coppia, o la proposta è un versamento al fondo: non si tocca.
+   *  fondo: fondo a cui sembra andare la riga, se il movimento non è ancora collegato (si collega da Movimenti).
+   * regoleAttuali: se l'utente sta per annullare una regola, regoleUtente è l'elenco senza, regoleAttuali quello intero.
+   */
+  function correzione(riga, m, regoleUtente, categorie, conti, fondi, regoleAttuali) {
+    var operazione = riga.dataOperazione && riga.dataOperazione !== riga.dataContabile ? riga.dataOperazione : null;
+    var cambi = { impronta: riga.impronta, descrizioneBanca: riga.descrizione };
+    if (operazione || m.dataOperazione) cambi.dataOperazione = operazione;
+
+    var nota = { prima: m.nota || '', dopo: riga.esercente || '', cambi: { nota: riga.esercente || '' } };
+    if (nota.prima === nota.dopo) nota.modo = 'uguale';
+    else nota.modo = m.origine === 'import' && !toccato(m, 'nota') && nota.prima === esercente(m.descrizioneBanca) ? 'auto' : 'mano';
+
+    var campi = function (p) {
+      return { tipo: p.tipo, categoria: p.tipo === 'giroconto' ? null : p.categoria || null, contoA: p.tipo === 'giroconto' ? p.contoA || null : null };
+    };
+    var uguali = function (a, b) { return a.tipo === b.tipo && a.categoria === b.categoria && a.contoA === b.contoA; };
+    var proposta = proponi(riga, regoleUtente, categorie, conti, fondi);
+    var collegato = !!(m.versamentoFondo || m.spesaCoppia || m.pareggioCoppia);
+    var fondo = proposta.tipo === 'fondo' && !collegato ? proposta.fondo : null;
+    var altroConto = m.tipo === 'giroconto' && m.contoA === 'banca'; // giroconto scritto a mano verso la Banca
+    // Un versamento al fondo entrato come giroconto torna almeno una spesa: da lì si può collegare.
+    if (fondo && m.tipo === 'giroconto' && !altroConto) proposta = { tipo: 'uscita', categoria: 'cat-altre-spese', regola: 'utente' };
+    var attuale = campi(m), nuova = campi(proposta);
+    var scelta = { prima: attuale, dopo: nuova, cambi: {} };
+    if (collegato || altroConto || proposta.tipo === 'fondo') {
+      scelta.modo = 'ferma'; scelta.dopo = attuale;
+    } else if (uguali(attuale, nuova) || (m.origine !== 'import' && !proposta.regola)) {
+      // segnato a mano e poi collegato: senza una regola la sua categoria vale più della proposta generica
+      scelta.modo = 'uguale'; scelta.dopo = attuale;
+    } else {
+      ['tipo', 'categoria', 'contoA'].forEach(function (k) { if (attuale[k] !== nuova[k]) scelta.cambi[k] = nuova[k]; });
+      // Una regola nata dopo il movimento non può avergli dato la categoria: allora l'ha scelta l'utente.
+      var diAllora = (regoleAttuali || regoleUtente || []).filter(function (x) { return (x.creato || 0) < (m.creato || 0); }); // «ricorda» nasce anche nello stesso istante
+      var diPrima = campi(proponi({ segno: riga.segno, descrizione: m.descrizioneBanca }, diAllora, categorie, conti, fondi));
+      var aMano = m.origine !== 'import' || toccato(m, 'tipo') || toccato(m, 'categoria') || toccato(m, 'contoA');
+      var completa = nuova.tipo === 'giroconto' || nuova.categoria;
+      scelta.modo = !aMano && !m.detraibile && completa && uguali(attuale, diPrima) ? 'auto' : 'chiedi';
+    }
+    return { cambi: cambi, nota: nota, scelta: scelta, fondo: fondo };
+  }
+
+  /**
+   * Regole che possono essere nate da una descrizione sbagliata: il testo stava nella descrizione vecchia di un
+   * movimento da correggere e non c'è in quella giusta. [{ regola, nate: righe da correggere, giuste: righe in cui
+   * il testo c'è davvero }]. Una regola più vecchia del movimento non può esserne nata. Decide l'utente se annullarle.
+   */
+  function regoleSospette(righe, regole) {
+    var contiene = function (d, t) { return normalizzaDescrizione(d).indexOf(t) >= 0; };
+    return (regole || []).map(function (x) {
+      var t = x && !x.annullato ? normalizzaDescrizione(x.testo) : '';
+      if (!t) return null;
+      return {
+        regola: x,
+        nate: righe.filter(function (r) { return r.daCorreggere && (x.creato == null || x.creato >= (r.daCorreggere.creato || 0)) &&
+          contiene(r.daCorreggere.descrizioneBanca, t) && !contiene(r.descrizione, t); }),
+        giuste: righe.filter(function (r) { return contiene(r.descrizione, t); })
+      };
+    }).filter(function (x) { return x && x.nate.length; });
   }
 
   /** Spunta di partenza: solo i nuovi. */
@@ -609,6 +817,9 @@
     problemaParola: problemaParola,
     idDaImpronta: idDaImpronta,
     confronta: confronta,
+    conLetturaVecchia: conLetturaVecchia,
+    correzione: correzione,
+    regoleSospette: regoleSospette,
     spuntaIniziale: spuntaIniziale,
     movimentoDa: movimentoDa,
     totali: totali,

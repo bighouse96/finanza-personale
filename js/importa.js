@@ -1,6 +1,7 @@
 // Import dei movimenti della Banca dal PDF (lista «Movimenti» di RelaxBanking, F7b; estratto F7), un riquadro dentro Altro.
 // Il PDF si legge solo su questo dispositivo con pdf.js (app/lib/pdfjs, nessun servizio esterno).
 // Contratto: sessioni/dati.md («Sezioni»). Dati e regole: sessioni/dati-importa.md.
+// Movimenti già entrati con la descrizione di un altro (F12): schermata «Da correggere», prima del controllo.
 // Versamento al fondo (F10): nasce insieme al movimento, collegato. Funzioni in js/calcoli-risparmi.js.
 import './calcoli-importa.js';
 import './calcoli-risparmi.js';
@@ -125,21 +126,10 @@ async function leggiPdf(file) {
     const pagine = await pagineDelPdf(await file.arrayBuffer());
     const estratto = CI.leggi(pagine); // lista «Movimenti» o estratto, riconosciuto dalle colonne
     CI.impronte(estratto.righe);
-    const movimenti = await ctx.archivio.elenco('movimenti', { ancheAnnullati: true });
-    s.versamenti = await ctx.archivio.elenco('versamenti-fondo');
-    const banca = s.conti.find((c) => c.id === CONTO);
-    CI.confronta(estratto.righe, movimenti, { conto: CONTO, dataSaldoIniziale: banca.dataSaldoIniziale });
-    estratto.righe.forEach((r) => {
-      r.proposta = CI.proponi(r, regoleVive(), s.categorie, s.conti, fondiProponibili());
-      r.scelta = valoreDa(r.proposta);
-      r.spunta = CI.spuntaIniziale(r);
-      r.ricorda = false;
-      r.decisione = null; // per «già segnato?»: 'stesso' | 'diversi'
-      r.versamento = null; // versamento già inserito che somiglia
-      r.versamentoDeciso = null; // 'collega' | 'nuovo'
-      r.parola = ''; // parola da ricordare per il fondo
-    });
-    apriControllo(estratto, file.name);
+    CI.conLetturaVecchia(estratto, pagine); // per ritrovare i movimenti entrati con la descrizione sbagliata
+    await prepara(estratto);
+    if (estratto.controllo.ok && daSistemare(estratto.righe).length) apriCorrezioni(estratto, file.name);
+    else apriControllo(estratto, file.name);
   } catch (e) {
     const testo = /password/i.test(e && e.name || '') ? 'Il PDF è protetto da password: scaricane uno senza.' : 'Non riesco a leggere il PDF: ' + (e && e.message || e);
     ctx.avvisa(testo, true);
@@ -147,6 +137,25 @@ async function leggiPdf(file) {
     s.lavoro = false;
     disegna();
   }
+}
+
+/** Confronta le righe con l'archivio di adesso e azzera le scelte. Si rifà dopo le correzioni. */
+async function prepara(estratto) {
+  estratto.movimenti = await ctx.archivio.elenco('movimenti', { ancheAnnullati: true });
+  s.versamenti = await ctx.archivio.elenco('versamenti-fondo');
+  const banca = s.conti.find((c) => c.id === CONTO);
+  CI.confronta(estratto.righe, estratto.movimenti, { conto: CONTO, dataSaldoIniziale: banca.dataSaldoIniziale });
+  estratto.righe.forEach((r) => {
+    if (r.scelto && r.scelto.annullato) { r.stato = 'importato'; r.giaIn = r.scelto; } // scelto in «Da correggere»
+    r.proposta = CI.proponi(r, regoleVive(), s.categorie, s.conti, fondiProponibili());
+    r.scelta = valoreDa(r.proposta);
+    r.spunta = CI.spuntaIniziale(r);
+    r.ricorda = false;
+    r.decisione = null; // per «già segnato?»: 'stesso' | 'diversi'
+    r.versamento = null; // versamento già inserito che somiglia
+    r.versamentoDeciso = null; // 'collega' | 'nuovo'
+    r.parola = ''; // parola da ricordare per il fondo
+  });
 }
 
 // La scelta di una riga sta in un solo valore: 'cat:<id>', 'giro:<conto>', 'fondo:<id>' o '' (da scegliere).
@@ -207,6 +216,215 @@ function parteFondo(r, ridisegna) {
   return parti.length ? el('div', { class: 'imp-fondo' }, parti) : null;
 }
 
+// ---------- «Da correggere» (F12) ----------
+// Movimenti già entrati con la descrizione di un altro: prima e dopo, le domande, una sola conferma.
+// Finché manca una risposta non si scrive niente. Poi si passa a «Controllo movimenti» per le righe nuove.
+
+const daSistemare = (righe) => righe.filter((r) => r.stato === 'correggere' || r.stato === 'incerto');
+/** Il movimento della riga: quello riconosciuto o, se incerto, quello indicato dall'utente. */
+const movimentoDi = (r) => r.daCorreggere || r.scelto || null;
+const maiuscola = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+const etichettaScelta = (x) => (x.tipo === 'giroconto' ? 'Giroconto → ' + nomeConto(x.contoA) : nomeCategoria(x.categoria) || 'Senza categoria');
+
+/** Situazione con le risposte date finora: { voci: [{ r, m, c }], sospette, annullare }. */
+function correzioni(estratto) {
+  const vive = regoleVive();
+  const sospette = CI.regoleSospette(estratto.righe.map((r) => ({ ...r, daCorreggere: movimentoDi(r) })), vive);
+  const annullare = sospette.map((x) => x.regola).filter((x) => estratto.regoleDecise[x.id] === 'annulla');
+  const restano = vive.filter((x) => !annullare.includes(x));
+  const voci = daSistemare(estratto.righe).map((r) => {
+    const m = movimentoDi(r);
+    const c = m && !m.annullato ? CI.correzione(r, m, restano, s.categorie, s.conti, fondiProponibili(), vive) : null;
+    // Annullando una regola la proposta può cambiare: «Metti…» valeva per quella di prima.
+    if (c && r.catDecisa === 'metti' && r.messa !== etichettaScelta(c.scelta.dopo)) r.catDecisa = null;
+    return { r, m, c };
+  });
+  return { voci, sospette, annullare };
+}
+const completa = (x) => x.tipo === 'giroconto' ? !!x.contoA : !!x.categoria;
+
+function mancaRisposta({ r, m, c }) {
+  if (!m) return !r.nuovaCerta;
+  if (!c || c.scelta.modo !== 'chiedi') return false;
+  return !(r.catDecisa === 'tieni' || r.catDecisa === 'metti' || (r.catDecisa === 'altra' && r.altra));
+}
+
+/** I campi da scrivere sul movimento, con le risposte dell'utente. */
+function cambiDi({ r, c }) {
+  const cambi = { ...c.cambi };
+  if (c.nota.modo === 'auto' || (c.nota.modo === 'mano' && r.notaDecisa === 'banca')) Object.assign(cambi, c.nota.cambi);
+  if (c.scelta.modo === 'auto' || (c.scelta.modo === 'chiedi' && r.catDecisa === 'metti')) Object.assign(cambi, c.scelta.cambi);
+  if (c.scelta.modo === 'chiedi' && r.catDecisa === 'altra' && r.altra) {
+    const x = sceltaDa({ segno: r.segno, scelta: r.altra });
+    const nuova = { tipo: x.tipo, categoria: x.categoria || null, contoA: x.contoA || null };
+    for (const k of Object.keys(nuova)) if (nuova[k] !== c.scelta.prima[k]) cambi[k] = nuova[k];
+  }
+  return cambi;
+}
+
+function apriCorrezioni(estratto, nomeFile) {
+  estratto.regoleDecise = {}; // id regola → 'tieni' | 'annulla'
+  estratto.righe.forEach((r) => { r.scelto = null; r.nuovaCerta = false; r.notaDecisa = 'mia'; r.catDecisa = null; r.altra = ''; r.messa = ''; });
+  const corpo = el('div', { class: 'imp-correzioni' });
+  const barra = el('div', { class: 'barra-salva imp-barra' });
+  const ridisegna = () => {
+    const stato = correzioni(estratto);
+    const decide = (v) => v.r.stato === 'incerto' || v.c.scelta.modo === 'chiedi' || v.c.nota.modo === 'mano';
+    const parte = (titolo, voci) => voci.length && el('section', { class: 'imp-gruppo' },
+      el('h3', { class: 'etichetta' }, titolo + ' (' + voci.length + ')'),
+      el('ul', { class: 'imp-elenco' }, voci.map((v) => rigaCorrezione(v, estratto, ridisegna))));
+    riempi(corpo,
+      el('p', {}, 'Questi movimenti sono già entrati con la descrizione di un altro. Date e importi sono giusti e non cambiano.'),
+      parte('Decidi tu', stato.voci.filter(decide)) || null,
+      parte('Pronti', stato.voci.filter((v) => !decide(v))) || null,
+      stato.sospette.length ? el('section', { class: 'imp-gruppo' },
+        el('h3', { class: 'etichetta' }, 'Regole da controllare (' + stato.sospette.length + ')'),
+        el('ul', { class: 'imp-elenco' }, stato.sospette.map((x) => rigaRegola(x, estratto, ridisegna)))) : null);
+    barraCorrezioni(barra, estratto, nomeFile, stato, ridisegna);
+  };
+  ridisegna();
+  apriPannello('Da correggere (' + daSistemare(estratto.righe).length + ')', corpo, barra);
+}
+
+function rispostaChip(scelto, testo, fai) {
+  return el('button', { type: 'button', class: 'chip' + (scelto ? ' scelto' : ''), 'aria-pressed': String(!!scelto), onclick: fai }, testo);
+}
+
+function rigaCorrezione({ r, m, c }, estratto, ridisegna) {
+  const confronto = [];
+  const riga = (nome, classe, ...testo) => confronto.push(el('dt', {}, nome), el('dd', { class: classe }, ...testo));
+  const banca = r.esercente || r.descrizione;
+  const intera = el('small', {}, r.descrizione);
+  const auto = c && c.scelta.modo === 'auto';
+  if (c && c.nota.modo === 'mano') {
+    const via = r.notaDecisa === 'banca';
+    riga('Prima', null, el('span', { class: via ? 'via' : null }, c.nota.prima || 'nessuna nota'));
+    riga('Banca', via ? 'dopo' : null, banca, intera);
+    if (auto) riga('Categoria', null, el('span', { class: 'via' }, etichettaScelta(c.scelta.prima)), ' ', etichettaScelta(c.scelta.dopo));
+  } else {
+    // Stesso nome breve prima e dopo: la differenza è nella descrizione intera.
+    const prima = c ? (c.nota.modo === 'uguale' ? m.descrizioneBanca : c.nota.prima) || 'senza descrizione' : null;
+    if (c) riga('Prima', null, el('span', { class: 'via' }, prima + (auto ? ' · ' + etichettaScelta(c.scelta.prima) : '')));
+    riga('Dopo', 'dopo', banca + (auto ? ' · ' + etichettaScelta(c.scelta.dopo) : ''), intera);
+  }
+
+  const parti = [];
+  if (r.stato === 'incerto') {
+    const presi = daSistemare(estratto.righe).filter((x) => x !== r).map(movimentoDi);
+    const scegli = (mov) => () => { r.scelto = mov; r.nuovaCerta = !mov; r.catDecisa = null; r.altra = ''; r.notaDecisa = 'mia'; ridisegna(); };
+    parti.push(el('p', { class: 'imp-corr-domanda' }, 'Quale di questi è?'),
+      el('div', { class: 'riga-chip' },
+        r.candidati.filter((x) => !presi.includes(x)).map((x) => rispostaChip(r.scelto === x,
+          '«' + (x.nota || x.descrizioneBanca || 'senza descrizione') + '» · ' + (x.versamentoFondo ? 'Versamento al fondo' : etichettaScelta(x)) + (x.annullato ? ' (annullato)' : ''), scegli(x))),
+        rispostaChip(r.nuovaCerta, 'Nessuno, è nuovo', scegli(null))));
+    if (r.scelto && r.scelto.annullato) parti.push(el('p', { class: 'tenue piccolo' }, 'È annullato: resta com\'è e non rientra.'));
+  }
+  if (c && c.nota.modo === 'mano') {
+    parti.push(el('p', { class: 'imp-corr-domanda' }, c.nota.prima ? 'Nota: l\'hai scritta tu' : 'Nota: era vuota'),
+      el('div', { class: 'riga-chip' },
+        rispostaChip(r.notaDecisa === 'mia', c.nota.prima ? 'Tieni la mia' : 'Lascia vuota', () => { r.notaDecisa = 'mia'; ridisegna(); }),
+        rispostaChip(r.notaDecisa === 'banca', 'Usa ' + c.nota.dopo, () => { r.notaDecisa = 'banca'; ridisegna(); })));
+  }
+  if (c && c.scelta.modo === 'chiedi') {
+    const select = r.catDecisa === 'altra' ? el('select', { class: 'imp-categoria', 'aria-label': 'Categoria giusta',
+      onchange: (e) => { r.altra = e.target.value; ridisegna(); } }, opzioni({ segno: r.segno, scelta: r.altra }, true)) : null;
+    if (select) select.value = r.altra;
+    const dopo = etichettaScelta(c.scelta.dopo);
+    parti.push(el('p', { class: 'imp-corr-domanda' }, m.detraibile ? 'Categoria: è nel 730' : 'Categoria: l\'avevi scelta tu'),
+      el('div', { class: 'riga-chip' },
+        rispostaChip(r.catDecisa === 'tieni', 'Tieni ' + etichettaScelta(c.scelta.prima), () => { r.catDecisa = 'tieni'; ridisegna(); }),
+        completa(c.scelta.dopo) ? rispostaChip(r.catDecisa === 'metti', 'Metti ' + dopo, () => { r.catDecisa = 'metti'; r.messa = dopo; ridisegna(); }) : null,
+        rispostaChip(r.catDecisa === 'altra', 'Altra…', () => { r.catDecisa = 'altra'; ridisegna(); })), select);
+  }
+  const avvisi = !c ? [] : [
+    m.versamentoFondo ? 'Resta collegato al fondo.' : null,
+    m.spesaCoppia ? 'Resta collegato alla spesa di coppia.' : null,
+    m.pareggioCoppia ? 'Resta collegato al pareggio di coppia.' : null,
+    m.detraibile ? 'Resta segnato per il 730: controlla in Movimenti che sia la spesa giusta.' : null,
+    c.fondo ? 'Sembra un versamento al fondo → ' + nomeFondo(c.fondo) + ': dopo la correzione collegalo da Movimenti.' : null,
+  ].filter(Boolean);
+  return el('li', { class: 'imp-corr' },
+    el('div', { class: 'imp-corr-testa' }, el('span', { class: 'imp-data' }, dataBreve(r.dataContabile)), importo(r)),
+    el('dl', { class: 'imp-corr-confronto' }, confronto),
+    parti,
+    avvisi.map((t) => el('p', { class: 'tenue piccolo' }, t)));
+}
+
+function rigaRegola({ regola, nate, giuste }, estratto, ridisegna) {
+  const elenco = (righe) => righe.slice(0, 3).map((r) => euro(r.importo) + ' del ' + dataBreve(r.dataContabile)).join(', ') + (righe.length > 3 ? ' e altri ' + (righe.length - 3) : '');
+  const decidi = (cosa) => () => { estratto.regoleDecise[regola.id] = cosa; ridisegna(); };
+  const decisa = estratto.regoleDecise[regola.id];
+  return el('li', { class: 'imp-corr' },
+    el('strong', {}, regola.testo + ' → ' + (regola.fondo ? 'Versamento al fondo · ' + nomeFondo(regola.fondo) : nomeCategoria(regola.categoria) || 'categoria annullata')),
+    el('p', { class: 'tenue piccolo' }, 'Questo testo era finito per sbaglio su ' + elenco(nate) + '. ' +
+      (giuste.length ? 'In questa lista è davvero di ' + elenco(giuste) + '.' : 'In questa lista non è di nessun movimento.')),
+    el('div', { class: 'riga-chip' }, rispostaChip(decisa === 'tieni', 'Tieni', decidi('tieni')), rispostaChip(decisa === 'annulla', 'Annulla la regola', decidi('annulla'))));
+}
+
+/** «Prepagata +100,00 €»: i saldi che cambiano con le risposte date finora. */
+function testoSaldi(estratto, voci) {
+  const nuovi = new Map(voci.filter((v) => v.c).map((v) => [v.m.id, cambiDi(v)]));
+  const prima = ctx.C.saldi(s.conti, estratto.movimenti);
+  const dopo = ctx.C.saldi(s.conti, estratto.movimenti.map((m) => (nuovi.has(m.id) ? { ...m, ...nuovi.get(m.id) } : m)));
+  const cambiati = Object.keys(dopo).filter((id) => dopo[id] !== prima[id])
+    .map((id) => nomeConto(id) + ' ' + (dopo[id] > prima[id] ? '+' : '−') + euro(Math.abs(dopo[id] - prima[id])));
+  return cambiati.length ? 'Saldi dopo la correzione: ' + cambiati.join(', ') + '. Gli altri restano uguali.' : 'I saldi dei conti non cambiano.';
+}
+
+function barraCorrezioni(barra, estratto, nomeFile, stato, ridisegna) {
+  const mancano = stato.voci.filter(mancaRisposta).length + stato.sospette.filter((x) => !estratto.regoleDecise[x.regola.id]).length;
+  const n = stato.voci.filter((v) => v.c || (v.r.stato === 'incerto' && !v.r.nuovaCerta && !v.m)).length;
+  const r = stato.annullare.length;
+  const cose = [n ? 'correggi ' + n + (n === 1 ? ' movimento' : ' movimenti') : null, r ? 'annulla ' + r + (r === 1 ? ' regola' : ' regole') : null].filter(Boolean);
+  riempi(barra,
+    el('p', { class: 'tenue piccolo imp-saldi-dopo' }, testoSaldi(estratto, stato.voci)),
+    mancano ? el('p', { class: 'errore' }, mancano === 1 ? 'Manca 1 risposta.' : 'Mancano ' + mancano + ' risposte.') : null,
+    el('button', { type: 'button', class: 'pulsante primario grande largo', disabled: !!mancano,
+      onclick: (e) => correggi(estratto, nomeFile, e.target, ridisegna) }, cose.length ? maiuscola(cose.join(' e ')) : 'Avanti'));
+}
+
+async function correggi(estratto, nomeFile, tasto, ridisegna) {
+  tasto.disabled = true;
+  tasto.textContent = 'Correggo…';
+  const a = ctx.archivio;
+  let corretti = 0, annullate = 0;
+  const cambiato = () => new Error('un movimento è cambiato nel frattempo');
+  try {
+    const { voci, annullare } = correzioni(estratto);
+    const lavori = voci.filter((v) => v.c).map((v) => ({ m: v.m, cambi: cambiDi(v) }));
+    // Prima si controlla tutto sui dati di adesso, poi si scrive.
+    const adesso = await a.elenco('movimenti', { ancheAnnullati: true });
+    const miei = new Set(lavori.map((x) => x.m.id));
+    const prese = new Set(adesso.filter((m) => m.impronta && !miei.has(m.id)).map((m) => m.impronta));
+    for (const { m, cambi } of lavori) {
+      const ora = adesso.find((x) => x.id === m.id);
+      if (!ora || ora.modificato !== m.modificato || prese.has(cambi.impronta)) throw cambiato();
+      D.valida('movimenti', D.modifica(ora, cambi, Date.now()));
+    }
+    for (const { m, cambi } of lavori) {
+      await a.aggiorna('movimenti', m.id, cambi); // i valori di prima restano nella storia
+      corretti++;
+    }
+    for (const x of annullare) {
+      await a.annulla(RACCOLTA_REGOLE, x.id);
+      annullate++;
+    }
+    await ricarica(); // regole e categorie di adesso, per proporre le righe nuove
+    await prepara(estratto);
+    ctx.avvisa([corretti ? 'Corretti ' + corretti + (corretti === 1 ? ' movimento' : ' movimenti') : null,
+      annullate ? (annullate === 1 ? '1 regola annullata' : annullate + ' regole annullate') : null].filter(Boolean).join(', ') || 'Niente da correggere');
+    if (estratto.righe.some((r) => r.stato !== 'importato')) apriControllo(estratto, nomeFile);
+    else chiudiPannello();
+  } catch (e) {
+    ctx.avvisa((corretti ? 'Correzione interrotta dopo ' + corretti + ' movimenti: ' : 'Non ho corretto niente: ') + e.message + '. Ricarica lo stesso PDF: riprende da dove è arrivata.', true);
+    if (corretti || annullate) chiudiPannello();
+    else ridisegna();
+  } finally {
+    if (corretti) ctx.segnalaCambio('movimenti');
+    if (annullate) ctx.segnalaCambio(RACCOLTA_REGOLE);
+  }
+}
+
 // ---------- Pannello di controllo ----------
 
 let pannello = null;
@@ -247,7 +465,7 @@ function apriControllo(estratto, nomeFile) {
     saldi,
     estratto.problemi.length ? el('ul', { class: 'imp-problemi errore' }, estratto.problemi.map((p) => el('li', {}, p))) : null,
     el('p', { class: 'imp-conteggi' }, 'Nuovi ' + conta('nuovo') + ' · Già importati ' + conta('importato') + ' · Già segnati? ' + conta('simile') +
-      (conta('prima') ? ' · Prima del saldo iniziale ' + conta('prima') : '')),
+      (conta('prima') ? ' · Prima del saldo iniziale ' + conta('prima') : '') + (daSistemare(righe).length ? ' · Da correggere ' + daSistemare(righe).length : '')),
     corpo,
   ];
 
@@ -291,7 +509,7 @@ function importo(r) {
   return el('span', { class: 'num imp-importo ' + (r.segno === 'dare' ? 'uscita' : 'entrata') }, (r.segno === 'dare' ? '−' : '+') + D.scriviImporto(r.importo));
 }
 
-function opzioni(r) {
+function opzioni(r, senzaFondo) {
   const tipo = r.segno === 'dare' ? 'uscita' : 'entrata';
   const cats = s.categorie.filter((c) => !c.annullato && c.tipo === tipo).sort(perOrdine);
   const lista = [];
@@ -299,7 +517,7 @@ function opzioni(r) {
   lista.push(el('optgroup', { label: tipo === 'uscita' ? 'Uscita' : 'Entrata' }, cats.map((c) => el('option', { value: 'cat:' + c.id }, c.nome))));
   if (r.segno === 'dare') {
     const conti = s.conti.filter((c) => !c.annullato && c.id !== CONTO).sort(perOrdine);
-    lista.push(el('optgroup', { label: 'Versamento al fondo' }, fondiProponibili().map((f) => el('option', { value: 'fondo:' + f.id }, 'Versamento al fondo → ' + f.nome))));
+    if (!senzaFondo) lista.push(el('optgroup', { label: 'Versamento al fondo' }, fondiProponibili().map((f) => el('option', { value: 'fondo:' + f.id }, 'Versamento al fondo → ' + f.nome))));
     lista.push(el('optgroup', { label: 'Giroconto dalla Banca a' }, conti.map((c) => el('option', { value: 'giro:' + c.id }, '→ ' + c.nome))));
   }
   return lista;

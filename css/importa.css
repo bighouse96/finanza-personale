@@ -47,3 +47,17 @@
 .imp-fondo { grid-column: 2 / -1; display: flex; flex-direction: column; gap: .4rem; }
 .imp-parola { display: flex; flex-direction: column; gap: .2rem; }
 .imp-parola input { font: inherit; font-size: 1rem; min-height: 40px; padding: 0 .6rem; border-radius: 10px; border: 1px solid var(--bordo); background: var(--carta); color: var(--testo); width: 100%; box-sizing: border-box; }
+
+/* F12: «Da correggere» */
+.imp-correzioni > p:first-child { margin: 0 0 .4rem; }
+.imp-corr { padding: .7rem 0; border-top: 1px solid var(--bordo); display: flex; flex-direction: column; gap: .3rem; }
+.imp-corr-testa { display: flex; justify-content: space-between; gap: .6rem; }
+.imp-corr-confronto { display: grid; grid-template-columns: auto 1fr; gap: .15rem .7rem; margin: 0; }
+.imp-corr-confronto dt { color: var(--tenue); font-size: .85rem; line-height: 1.6; }
+.imp-corr-confronto dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.imp-corr-confronto dd.dopo { font-weight: 600; }
+.imp-corr-confronto dd small { display: block; font-weight: 400; color: var(--tenue); font-size: .78rem; }
+.imp-corr-confronto .via { text-decoration: line-through; color: var(--tenue); }
+.imp-corr-domanda { margin: .2rem 0 0; font-weight: 600; }
+.imp-corr p.tenue { margin: 0; }
+.imp-barra .imp-saldi-dopo { margin: 0 0 .4rem; text-align: center; }
