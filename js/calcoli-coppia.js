@@ -1,7 +1,7 @@
 /*
  * Calcoli della sezione Coppia (F5): quote, saldo «chi deve a chi», elenco per mese, storia leggibile.
  * Puro JavaScript, senza DOM né Firebase: nel browser window.CalcoliCoppia, in Node require.
- * Importi sempre in centesimi interi. Persone: 'a' (chi ha creato lo spazio) e 'b' (la partner).
+ * Importi sempre in centesimi interi. Persone: 'a' (chi ha creato lo spazio) e 'b' (l'altra persona).
  * Dati descritti in sessioni/dati-coppia.md.
  */
 (function (radice) {
@@ -128,25 +128,25 @@
     return (neg ? '-' : '') + e + ',' + (cc < 10 ? '0' : '') + cc;
   }
 
-  /** Breve descrizione della divisione: "metà", "tutta di Davide", "Davide 10,00 / Giulia 30,00". */
+  /** Breve descrizione della divisione: "metà", "solo per Davide", "Davide 10,00 / Giulia 30,00". */
   function testoDivisione(s, nomi) {
     nomi = nomi || { a: 'A', b: 'B' };
     var d = divisione(s);
     if (d === 'meta') return 'metà';
-    if (d === 'tuttaA') return 'tutta di ' + nomi.a;
-    if (d === 'tuttaB') return 'tutta di ' + nomi.b;
+    if (d === 'tuttaA') return 'solo per ' + nomi.a;
+    if (d === 'tuttaB') return 'solo per ' + nomi.b;
     return nomi.a + ' ' + inTesto(s.quotaA) + ' / ' + nomi.b + ' ' + inTesto(s.importo - s.quotaA);
   }
 
   var ETICHETTE = { data: 'data', importo: 'importo', descrizione: 'descrizione', pagatoDa: 'pagato da', quotaA: 'quota', divisione: 'divisione', da: 'da', a: 'a', movimento: 'movimento', categoria: 'categoria' };
-  var DIVISIONI = { meta: 'metà', tuttaA: 'tutta di a', tuttaB: 'tutta di b', altro: 'altra quota' };
+  var DIVISIONI = { meta: 'metà', tuttaA: 'solo per a', tuttaB: 'solo per b', altro: 'altra quota' };
 
   function valoreLeggibile(campo, v, nomi) {
     if (v == null || v === '') return '—';
     if ((campo === 'importo') && Number.isInteger(v)) return inTesto(v) + ' €';
     if (campo === 'quotaA' && Number.isInteger(v)) return ((nomi && nomi.a) || 'a') + ' ' + inTesto(v) + ' €';
     if ((campo === 'pagatoDa' || campo === 'da' || campo === 'a') && nomi && nomi[v]) return nomi[v];
-    if (campo === 'divisione') return (DIVISIONI[v] || String(v)).replace(/ di a$/, ' di ' + ((nomi && nomi.a) || 'a')).replace(/ di b$/, ' di ' + ((nomi && nomi.b) || 'b'));
+    if (campo === 'divisione') return (DIVISIONI[v] || String(v)).replace(/ per a$/, ' per ' + ((nomi && nomi.a) || 'a')).replace(/ per b$/, ' per ' + ((nomi && nomi.b) || 'b'));
     if (campo === 'data' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return v.split('-').reverse().join('/');
     if (campo === 'movimento') return 'collegato';
     if (campo === 'categoria') return (nomi && nomi.categorie && nomi.categorie[v]) || 'categoria sconosciuta';

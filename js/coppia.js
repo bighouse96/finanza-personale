@@ -127,7 +127,7 @@ function schedaTurno() {
 function disegnaPrimoAvvio() {
   radice = null;
   const tu = el('input', { type: 'text', autocomplete: 'off', 'aria-label': 'Il tuo nome', placeholder: 'Il tuo nome', enterkeyhint: 'next' });
-  const lei = el('input', { type: 'text', autocomplete: 'off', 'aria-label': 'Nome della partner', placeholder: 'Nome della partner', enterkeyhint: 'done' });
+  const lei = el('input', { type: 'text', autocomplete: 'off', 'aria-label': 'Nome dell\'altra persona', placeholder: 'Nome dell\'altra persona', enterkeyhint: 'done' });
   const errore = el('p', { class: 'errore', hidden: true });
   const tasto = el('button', { type: 'submit', class: 'pulsante primario grande largo' }, 'Crea lo spazio di coppia');
   const form = el('form', { class: 'scheda', autocomplete: 'off', onsubmit: async (ev) => {
@@ -276,8 +276,9 @@ function apriSpesa(voce) {
   } else {
     const b = leggiBozza();
     ripresa = !!(b && (b.importo || b.descrizione));
-    f = ripresa ? b : { importo: '', descrizione: '', data: C.dataLocale(), pagatoDa: null, divisione: null, quota: '', segna: true, conto: null, categoria: null };
+    f = ripresa ? b : { importo: '', descrizione: '', data: C.dataLocale(), pagatoDa: null, divisione: 'meta', quota: '', segna: true, conto: null, categoria: null };
   }
+  if (!f.divisione) f.divisione = 'meta'; // bozze di prima della 0.9.1
   const salvaBozza = () => { if (!voce) localStorage.setItem(CHIAVE_BOZZA, JSON.stringify(f)); };
 
   const importo = el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', class: 'campo-importo', placeholder: 'Importo', 'aria-label': 'Importo in euro', value: f.importo,
@@ -325,7 +326,8 @@ function apriSpesa(voce) {
       anteprima.hidden = false;
       anteprima.replaceChildren(
         el('span', {}, nome('a') + ' ' + euro(r.quotaA) + ' · ' + nome('b') + ' ' + euro(r.importo - r.quotaA)),
-        el('strong', {}, d.importo ? '→ ' + nome(d.da) + ' deve ' + euro(d.importo) + ' a ' + nome(d.a) : '→ nessun debito'));
+        el('strong', {}, d.importo ? '→ ' + nome(d.da) + ' deve ' + euro(d.importo) + ' a ' + nome(d.a) : '→ nessun debito'),
+        d.importo ? '' : el('span', {}, nome(f.pagatoDa) + ' ha pagato una spesa solo sua: così non cambia chi deve pagare la prossima volta.'));
     }
     tasto.textContent = (voce ? 'Salva modifiche' : 'Salva' + (r.importo ? ' ' + euro(r.importo) : ''));
   }
@@ -338,7 +340,7 @@ function apriSpesa(voce) {
       chip('Ieri', f.data === ieri, () => { f.data = ieri; salvaBozza(); disegnaParti(); }),
       dataScelta);
     partePagato.replaceChildren(...['a', 'b'].map((p) => chip(nome(p), f.pagatoDa === p, () => { f.pagatoDa = p; messaggio.hidden = true; salvaBozza(); disegnaParti(); })));
-    parteDivisione.replaceChildren(...[['meta', 'Metà'], ['tuttaA', 'Tutta di ' + nome('a')], ['tuttaB', 'Tutta di ' + nome('b')], ['altro', 'Altro…']].map(([d, t]) =>
+    parteDivisione.replaceChildren(...[['meta', 'Metà'], ['tuttaA', 'Solo per ' + nome('a')], ['tuttaB', 'Solo per ' + nome('b')], ['altro', 'Altro…']].map(([d, t]) =>
       chip(t, f.divisione === d, () => {
         f.divisione = d; messaggio.hidden = true; salvaBozza(); disegnaParti();
         if (d === 'altro') quota.focus();
@@ -608,7 +610,7 @@ async function cambiaAnnullato(raccolta, v, annulla) {
 function apriNomi() {
   const n = nomi();
   const a = el('input', { type: 'text', autocomplete: 'off', value: n.a, 'aria-label': 'Il tuo nome' });
-  const b = el('input', { type: 'text', autocomplete: 'off', value: n.b, 'aria-label': 'Nome della partner' });
+  const b = el('input', { type: 'text', autocomplete: 'off', value: n.b, 'aria-label': 'Nome dell\'altra persona' });
   const errore = el('p', { class: 'errore', hidden: true });
   apriPannello('Nomi',
     el('form', { class: 'form-mov', autocomplete: 'off', onsubmit: async (ev) => {

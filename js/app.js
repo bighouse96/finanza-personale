@@ -3,7 +3,7 @@
 import { firebaseConfig } from './firebase-config.js';
 import { inizia as iniziaBlocco } from './blocco.js'; // F9
 
-const VERSIONE_APP = '0.9.0'; // uguale a VERSIONE in sw.js
+const VERSIONE_APP = '0.9.1'; // uguale a VERSIONE in sw.js
 const SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const GIORNI_PROMEMORIA_COPIA = 7;
 const D = window.Dati;
